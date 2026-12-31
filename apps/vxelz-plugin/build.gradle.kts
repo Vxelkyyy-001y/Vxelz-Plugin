@@ -4,7 +4,9 @@ plugins {
 }
 
 fun configValue(name: String, fallback: String = ""): String =
-    (project.findProperty(name)?.toString() ?: System.getenv(name) ?: fallback)
+    (project.findProperty(name)?.toString()?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: fallback)
         .replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
@@ -16,7 +18,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
-        buildConfigField("String", "API_BASE_URL", "\"${configValue("PLUGIN_API_BASE_URL")}\"")
+        buildConfigField("String", "API_BASE_URL", "\"${configValue("PLUGIN_API_BASE_URL", "https://vxelz-plugin.zyuwafiqillah.workers.dev")}\"")
         buildConfigField("String", "OVERLAY_API_BASE_URL", "\"${configValue("PLUGIN_OVERLAY_API_BASE_URL", "https://vxelz-plugin.zyuwafiqillah.workers.dev")}\"")
     }
     buildFeatures { buildConfig = true }
