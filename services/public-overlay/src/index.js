@@ -486,7 +486,7 @@ export class OverlayRoom {
 }
 
 function overlayPage(accountId) {
-  return \`<!doctype html>
+  return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -508,7 +508,7 @@ function overlayPage(accountId) {
 <body>
 <div id="stage"><div id="card"><img id="giftIcon" alt=""><div id="custom"></div><div id="details"></div></div></div>
 <script>
-const accountId = "\${accountId}";
+const accountId = "${accountId}";
 const card = document.getElementById("card");
 const icon = document.getElementById("giftIcon");
 const custom = document.getElementById("custom");
@@ -553,5 +553,5 @@ setInterval(poll, 450);
 poll();
 </script>
 </body>
-</html>\`;
+</html>`;
 }
