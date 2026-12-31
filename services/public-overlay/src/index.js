@@ -217,42 +217,6 @@ export default {
     }
 
     // One WebSocket room per installation/account; account tokens are checked in the DO.
-    if (url.pathname === "/connector/event" && request.method === "POST") {
-      const body = await request.json().catch(() => null);
-      if (!body || typeof body !== "object") return json({ error: "Invalid connector event." }, 400);
-      const accountStatus = await this.state.storage.get("accountStatus") || "pending";
-      if (accountStatus === "blocked") return json({ error: "Account blocked." }, 403);
-
-      if (body.type === "status") {
-        const status = String(body.status || "");
-        if (!["connecting", "connected", "disconnected", "error"].includes(status)) {
-          return json({ error: "Invalid TikTok status." }, 400);
-        }
-        await this.state.storage.put("tiktokStatus", status);
-        await this.state.storage.put("updatedAt", new Date().toISOString());
-        this.broadcast({
-          type: "status",
-          status,
-          ...(body.message ? { message: String(body.message).slice(0, 300) } : {})
-        });
-        return json({ status: "accepted" });
-      }
-
-      if (body.type === "gift") {
-        const gift = {
-          type: "gift",
-          giftId: String(body.giftId || "").slice(0, 80),
-          giftName: String(body.giftName || "").slice(0, 120),
-          amount: Math.max(1, Math.min(100000, Number(body.amount) || 1)),
-          senderName: String(body.senderName || "").slice(0, 120),
-          senderUsername: String(body.senderUsername || "").slice(0, 80)
-        };
-        this.broadcast(gift);
-        return json({ status: "accepted" });
-      }
-      return json({ error: "Unknown connector event." }, 400);
-    }
-
     const socketMatch = /^\/ws\/([0-9a-f-]{36})$/i.exec(url.pathname);
     if (socketMatch && request.headers.get("Upgrade")?.toLowerCase() === "websocket" && validId(socketMatch[1])) {
       return accountStub(env, socketMatch[1]).fetch(request);
@@ -437,6 +401,42 @@ export class OverlayRoom {
       return json({ status: "disconnected" });
     }
 
+    if (url.pathname === "/connector/event" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== "object") return json({ error: "Invalid connector event." }, 400);
+      const accountStatus = await this.state.storage.get("accountStatus") || "pending";
+      if (accountStatus === "blocked") return json({ error: "Account blocked." }, 403);
+
+      if (body.type === "status") {
+        const status = String(body.status || "");
+        if (!["connecting", "connected", "disconnected", "error"].includes(status)) {
+          return json({ error: "Invalid TikTok status." }, 400);
+        }
+        await this.state.storage.put("tiktokStatus", status);
+        await this.state.storage.put("updatedAt", new Date().toISOString());
+        this.broadcast({
+          type: "status",
+          status,
+          ...(body.message ? { message: String(body.message).slice(0, 300) } : {})
+        });
+        return json({ status: "accepted" });
+      }
+
+      if (body.type === "gift") {
+        const gift = {
+          type: "gift",
+          giftId: String(body.giftId || "").slice(0, 80),
+          giftName: String(body.giftName || "").slice(0, 120),
+          amount: Math.max(1, Math.min(100000, Number(body.amount) || 1)),
+          senderName: String(body.senderName || "").slice(0, 120),
+          senderUsername: String(body.senderUsername || "").slice(0, 80)
+        };
+        this.broadcast(gift);
+        return json({ status: "accepted" });
+      }
+      return json({ error: "Unknown connector event." }, 400);
+    }
+
     const socketMatch = /^\/ws\/([0-9a-f-]{36})$/i.exec(url.pathname);
     if (socketMatch && request.headers.get("Upgrade")?.toLowerCase() === "websocket" && validId(socketMatch[1])) {
       const token = url.searchParams.get("token") || "";
@@ -450,7 +450,7 @@ export class OverlayRoom {
       this.state.acceptWebSocket(server);
       server.send(JSON.stringify({
         type: "status",
-        status: this.tiktokConnection ? "connected" : "disconnected"
+        status: await this.state.storage.get("tiktokStatus") || "disconnected"
       }));
       return new Response(null, { status: 101, webSocket: client });
     }
