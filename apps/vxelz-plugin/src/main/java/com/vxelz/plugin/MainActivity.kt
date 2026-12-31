@@ -19,7 +19,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
@@ -31,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var page: LinearLayout
     private lateinit var wsStatus: TextView
     private lateinit var ttStatus: TextView
+    private lateinit var liveActivityStatus: TextView
     private lateinit var approvalStatus: TextView
     private lateinit var overlayValue: TextView
     private val handler = Handler(Looper.getMainLooper())
@@ -52,9 +52,6 @@ class MainActivity : Activity() {
         buildShell()
         showDashboard()
         handler.post(statusUpdater)
-        if (prefs.autoConnect && prefs.tiktokUsername.isNotBlank()) {
-            startRuntime(PluginRuntimeService.ACTION_AUTO_START)
-        }
     }
 
     override fun onDestroy() {
@@ -104,9 +101,11 @@ class MainActivity : Activity() {
         heading("Connection status")
         wsStatus = text("")
         ttStatus = text("")
+        liveActivityStatus = text("")
         approvalStatus = text("")
         page.addView(wsStatus)
         page.addView(ttStatus)
+        page.addView(liveActivityStatus)
         page.addView(approvalStatus)
 
         page.addView(button(if (prefs.minecraftServerRunning) "Stop WebSocket" else "Start WebSocket") {
@@ -137,18 +136,6 @@ class MainActivity : Activity() {
             startRuntime(PluginRuntimeService.ACTION_DISCONNECT_TIKTOK)
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         page.addView(connectRow)
-
-        page.addView(Switch(this).apply {
-            text = "Auto Connect TikTok"
-            setTextColor(0xFFFFFFFF.toInt())
-            isChecked = prefs.autoConnect
-            setOnCheckedChangeListener { _, checked ->
-                prefs.autoConnect = checked
-                if (checked && prefs.tiktokUsername.isNotBlank()) {
-                    startRuntime(PluginRuntimeService.ACTION_AUTO_START)
-                }
-            }
-        })
 
         heading("Public Gift Icon Overlay URL")
         overlayValue = text(prefs.overlayUrl.ifBlank { "URL belum dibuat." })
@@ -403,7 +390,10 @@ class MainActivity : Activity() {
     private fun updateDashboardStatuses() {
         if (!::wsStatus.isInitialized) return
         wsStatus.text = "Minecraft WebSocket: ${if (prefs.minecraftServerRunning) "Running" else "Stopped"} · Player: ${if (prefs.minecraftConnected) "Connected" else "Disconnected"}"
-        ttStatus.text = "TikTok: ${if (prefs.tiktokConnected) "Connected" else "Disconnected"}"
+        val tiktokState = if (prefs.tiktokConnected) "LIVE connected" else "Disconnected"
+        val liveName = prefs.tiktokDisplayName.ifBlank { prefs.tiktokUsername }
+        ttStatus.text = "TikTok: $tiktokState · @$liveName · Viewers: ${prefs.tiktokViewerCount}"
+        liveActivityStatus.text = prefs.tiktokLatestActivity.ifBlank { "Belum ada aktivitas LIVE." }
         approvalStatus.text = "Approval: ${prefs.registrationStatus}"
         if (::overlayValue.isInitialized) overlayValue.text = prefs.overlayUrl.ifBlank { "URL belum dibuat." }
     }
