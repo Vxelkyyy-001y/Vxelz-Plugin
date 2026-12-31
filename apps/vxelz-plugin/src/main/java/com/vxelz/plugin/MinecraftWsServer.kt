@@ -40,6 +40,7 @@ class MinecraftWsServer(
     private val queuedCommands = ArrayDeque<String>()
     private var keyPair: KeyPair? = null
     private var salt = ByteArray(16)
+    private var started = false
 
     private val server: WebSocketServer = object : WebSocketServer(
         InetSocketAddress("0.0.0.0", port),
@@ -98,7 +99,11 @@ class MinecraftWsServer(
     }
 
     fun start() {
-        if (!server.isRunning) server.start()
+        synchronized(lock) {
+            if (started) return
+            started = true
+            server.start()
+        }
     }
 
     fun stop() {
