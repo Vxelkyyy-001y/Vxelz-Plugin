@@ -1,56 +1,48 @@
 # Deployment dan Build Vxelz Plugin
 
-Arsitektur layanan dipisah agar Cloudflare Worker tidak memuat library Node.js yang membutuhkan HTTP/2:
+Arsitektur TikTok LIVE memakai **Cloudflare Worker + Euler Stream WebSocket**. Tidak perlu Render, VPS Node.js, atau server `tiktok-live-connector`.
 
-- **Cloudflare Worker**: API akun, persetujuan admin, WebSocket per akun, dan Public Gift Icon Overlay.
-- **Node.js TikTok Connector**: koneksi TikTok LIVE per akun. Layanan ini berjalan terpisah dan mengirim status/hadiah kembali ke Worker.
+- **Cloudflare Worker**: API akun, approval admin, block pelanggan, penerbitan JWT singkat, dan Public Gift Icon Overlay.
+- **Euler Stream**: WebSocket LIVE pihak ketiga untuk event TikTok secara real-time.
+- **Vxelz Plugin APK**: meminta JWT yang dibatasi untuk satu username, lalu membuka satu WebSocket langsung ke Euler Stream.
 
 Cloudflare Worker:
 `https://vxelz-plugin.zyuwafiqillah.workers.dev`
 
-## 1. Deploy TikTok Connector di Render
+## 1. Siapkan Euler Stream API key
 
-Repository sudah memiliki Blueprint `render.yaml` untuk layanan `services/tiktok-connector/`.
+1. Buka [Euler Stream API Quickstart](https://www.eulerstream.com/docs/api?platform=tiktok).
+2. Buat satu akun Euler Stream dan satu API key untuk project ini.
+3. Catat **Account ID** yang ditampilkan dashboard Euler Stream.
+4. Simpan API key secara rahasia. Jangan kirim melalui chat dan jangan masukkan ke source code atau APK.
 
-1. Masuk ke Render, pilih **New > Blueprint**.
-2. Hubungkan repository **Vxelz-Plugin** dan pilih branch `main`.
-3. Pastikan layanan bernama `vxelz-plugin-tiktok-connector` terdeteksi dari `render.yaml`.
-4. Buat satu nilai rahasia acak yang panjang (minimal 32 karakter). Jangan kirim ke chat atau commit ke repository.
-5. Isi environment variable `CONNECTOR_SECRET` pada layanan Render dengan nilai rahasia tersebut.
-6. Deploy layanan. Setelah selesai, salin URL HTTPS layanan Render, misalnya domain `onrender.com` milik layanan itu.
-7. Buka `https://<URL-RENDER>/health`. Respons yang diharapkan berisi `"service":"vxelz-plugin-tiktok-connector"` dan `"status":"ok"`.
+Akun/API key ini milik layanan Vxelz Plugin. Pengguna aplikasi tidak diminta memasukkan API key. Worker hanya menerbitkan JWT singkat yang dibatasi ke username TikTok yang diminta, dengan maksimal satu WebSocket untuk JWT tersebut.
 
-Environment variable Render:
-| Variable | Value |
-|---|---|
-| `WORKER_API_URL` | `https://vxelz-plugin.zyuwafiqillah.workers.dev` |
-| `CONNECTOR_SECRET` | Rahasia acak yang sama dengan secret Worker |
+## 2. Atur Cloudflare Worker secrets
 
-## 2. Cloudflare Worker
+Di Cloudflare Dashboard > Worker `vxelz-plugin` > Settings > Variables and Secrets, atur:
 
-Folder source: `services/public-overlay/`.
-
-Di Cloudflare Dashboard > Worker `vxelz-plugin` > Settings > Variables and Secrets, isi:
-
-| Variable type | Name | Value |
+| Type | Name | Value |
 |---|---|---|
-| Variable | `TIKTOK_CONNECTOR_URL` | URL HTTPS layanan Render yang sudah dibuat, tanpa garis miring di akhir |
-| Secret | `CONNECTOR_SECRET` | Nilai yang sama persis dengan secret di Render |
-| Secret | `ADMIN_API_KEY` | Rahasia acak admin, minimal 24 karakter |
+| Secret | `EULER_API_KEY` | API key dari Euler Stream |
+| Variable | `EULER_ACCOUNT_ID` | Account ID numerik dari dashboard Euler Stream |
+| Secret | `ADMIN_API_KEY` | Secret admin minimal 24 karakter |
 
-Setelah variabel dan secret disimpan, deploy ulang Worker. Pastikan endpoint berikut tetap merespons OK:
+Jangan menaruh API key Euler pada GitHub repository atau APK.
 
+Setelah menyimpan variable/secret, deploy ulang Worker. Pastikan:
 `https://vxelz-plugin.zyuwafiqillah.workers.dev/health`
+mengembalikan status OK.
 
-## 3. GitHub Actions Secret
+## 3. GitHub Actions Secret untuk VoxelLive Key
 
-Di GitHub repository > Settings > Secrets and variables > Actions, tambahkan:
+Di GitHub repository > Settings > Secrets and variables > Actions, pastikan:
 
 | Secret | Value |
 |---|---|
 | `VOXELLIVE_KEY_ADMIN_KEY` | Nilai yang sama persis dengan `ADMIN_API_KEY` di Cloudflare |
 
-`PLUGIN_API_BASE_URL` dan `PLUGIN_OVERLAY_API_BASE_URL` memiliki default ke Worker Vxelz Plugin, jadi tidak wajib diisi untuk build standar.
+`PLUGIN_API_BASE_URL` dan `PLUGIN_OVERLAY_API_BASE_URL` memiliki default ke Worker Vxelz Plugin, jadi keduanya tidak wajib diisi untuk build standar.
 
 **Penting:** VoxelLive Key tidak menampilkan kolom password, tetapi admin key yang dibangun ke APK dapat diekstrak dari APK. Jangan membagikan APK VoxelLive Key kepada pelanggan. Gunakan APK itu hanya untuk admin.
 
@@ -62,19 +54,24 @@ Di GitHub repository > Settings > Secrets and variables > Actions, tambahkan:
 4. Tunggu kedua job selesai.
 5. Unduh artifact `Vxelz-Plugin-APK` dan `VoxelLive-Key-APK`.
 
-Workflow **Public Overlay Worker and TikTok Connector Check** akan memeriksa bundle Worker dan sintaks layanan Node.js setiap kali file terkait berubah.
+Workflow **Public Overlay Worker Check** memvalidasi sintaks dan bundle Cloudflare Worker.
 
 ## 5. Uji integrasi
 
-- Buka Worker `/health`.
-- Buka URL Render `/health`.
-- Pastikan Render dan Cloudflare memakai `CONNECTOR_SECRET` yang sama.
-- Jalankan Vxelz Plugin, buat sesi, dan minta persetujuan dari VoxelLive Key.
-- Setelah disetujui, sambungkan username TikTok LIVE.
-- Uji status koneksi, hadiah LIVE, Minecraft WebSocket, dan Public Overlay.
+1. Pastikan Worker `/health` aktif.
+2. Jalankan Vxelz Plugin dan tunggu status approval dari VoxelLive Key.
+3. Masukkan username TikTok lalu tekan **Connect TikTok**.
+4. Pastikan dashboard menampilkan status LIVE dan jumlah penonton ketika roomInfo/event diterima.
+5. Kirim gift uji ke LIVE dan pastikan Gift Icon rule yang cocok memicu Public Overlay.
+6. Uji Minecraft WebSocket dan OBS Browser Source.
 
-## Batasan hosting gratis
+## Kuota Euler Stream Community
 
-Render Free ditujukan untuk pengujian, bukan layanan produksi yang dijamin selalu aktif. Layanan dapat tidur setelah 15 menit tanpa trafik masuk, memerlukan waktu untuk bangun kembali, dan dapat restart. Sesi TikTok yang aktif juga akan hilang bila layanan restart. Uji dengan satu akun terlebih dahulu; koneksi LIVE 24/7 dan banyak akun tidak dijamin oleh paket gratis.
+Halaman harga Euler Stream saat ini mencantumkan:
+- 1.500 API requests per hari.
+- 100 LIVE rooms unik per hari.
+- 25 WebSocket LIVE bersamaan.
 
-TikTok LIVE Connector adalah library tidak resmi dan bergantung pada protokol internal TikTok. Perubahan protokol dapat menghentikan koneksi. Build hijau hanya membuktikan pemeriksaan kode berhasil; itu tidak menggantikan tes TikTok LIVE nyata di perangkat.
+Dokumentasi WebSocket mencantumkan batas masa koneksi 48 jam. Koneksi harus dibuat ulang setelah ditutup atau batas waktu tercapai. Batas dan harga layanan bisa berubah; periksa kembali sebelum aplikasi dipakai oleh banyak pengguna.
+
+Build hijau tidak membuktikan koneksi TikTok LIVE nyata. Uji terlebih dahulu dengan satu akun dan satu LIVE sebelum dipakai bersama pelanggan.
