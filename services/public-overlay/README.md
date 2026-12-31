@@ -2,24 +2,30 @@
 
 Cloudflare Worker baru khusus Vxelz Plugin. Worker ini tidak menggunakan Worker, URL, tabel akun, atau domain bekas VoxelLive.
 
-## Deploy melalui Cloudflare Dashboard (disarankan)
+## Deploy melalui Cloudflare Dashboard
 
-Source berada di folder ini dan memakai Wrangler. Untuk deploy tanpa memasang Node.js di laptop:
+Repository ini adalah monorepo. Cloudflare harus diarahkan tepat ke folder Worker agar dapat menemukan `package.json` dan `wrangler.jsonc`.
 
-1. Buka Cloudflare Dashboard, lalu masuk ke **Workers & Pages**.
-2. Pilih **Create application** lalu hubungkan **GitHub**.
-3. Izinkan Cloudflare Workers & Pages mengakses repository private `Vxelkyyy-001y/Vxelz-Plugin`. Pilih akses hanya ke repository ini, bukan seluruh repository.
-4. Pilih repository `Vxelkyyy-001y/Vxelz-Plugin` dan branch `main`.
-5. Set **Root directory** menjadi `services/public-overlay`.
-6. Pastikan nama Worker sama persis dengan nilai `name` di `wrangler.jsonc`: `vxelz-plugin-public-overlay`.
-7. Biarkan **Build command** kosong dan gunakan **Deploy command** `npx wrangler deploy`.
-8. Pilih **Save and Deploy**.
+1. Buka Cloudflare Dashboard > **Workers & Pages**.
+2. Buka Worker `vxelz-plugin-public-overlay`.
+3. Pilih **Settings > Build > Build Configuration**.
+4. Atur **Root directory** persis menjadi `services/public-overlay` (tanpa garis miring di depan).
+5. Atur **Build command** kosong.
+6. Atur **Deploy command** menjadi `npx wrangler deploy`.
+7. Pastikan production branch adalah `main`, lalu simpan pengaturan.
+8. Buka **Deployments** dan pilih **Retry deployment** untuk menjalankan build lagi.
 
-Cloudflare Workers Builds akan membaca `wrangler.jsonc`, memasang versi Wrangler yang tercantum di `package.json`, lalu menjalankan deploy. Karena ini monorepo, root directory wajib menunjuk ke folder Worker ini.
+Jangan mengatur Root directory menjadi `/`, `.`, atau folder lain. File konfigurasi Worker berada di `services/public-overlay/wrangler.jsonc`, bukan di root repository.
+
+## Diagnosis error "Could not detect a directory containing static files"
+
+Jika log menampilkan pesan tersebut setelah menjalankan `npx wrangler deploy`, Wrangler kemungkinan dijalankan dari direktori yang tidak berisi file `wrangler.jsonc`. Periksa kembali Root directory pada langkah 4. Petunjuk lain bahwa direktori tidak tepat adalah log `No dependencies detected to cache` dan instalasi Wrangler melalui fallback `npx`, sementara `package.json` proyek berada di folder Worker.
 
 ## Verifikasi
 
-Setelah deployment berhasil, buka:
+Setelah deployment berhasil, buka URL Worker `workers.dev` yang diberikan Cloudflare dengan path `/health`.
+
+Contoh bentuk URL (subdomain sebenarnya diberikan Cloudflare):
 
 `https://<worker-subdomain>.workers.dev/health`
 
