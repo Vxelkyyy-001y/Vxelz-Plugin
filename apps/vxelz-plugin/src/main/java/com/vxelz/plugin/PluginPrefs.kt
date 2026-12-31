@@ -14,10 +14,6 @@ class PluginPrefs(context: Context) {
         get() = prefs.getString("tiktok_username", "") ?: ""
         set(value) = prefs.edit().putString("tiktok_username", value.trim().removePrefix("@")).apply()
 
-    var autoConnect: Boolean
-        get() = prefs.getBoolean("auto_connect", false)
-        set(value) = prefs.edit().putBoolean("auto_connect", value).apply()
-
     var accountId: String
         get() {
             var value = prefs.getString("account_id", null)
@@ -48,6 +44,18 @@ class PluginPrefs(context: Context) {
     var tiktokConnected: Boolean
         get() = prefs.getBoolean("tiktok_connected", false)
         set(value) = prefs.edit().putBoolean("tiktok_connected", value).apply()
+
+    var tiktokViewerCount: Int
+        get() = prefs.getInt("tiktok_viewer_count", 0)
+        set(value) = prefs.edit().putInt("tiktok_viewer_count", value.coerceAtLeast(0)).apply()
+
+    var tiktokLatestActivity: String
+        get() = prefs.getString("tiktok_latest_activity", "") ?: ""
+        set(value) = prefs.edit().putString("tiktok_latest_activity", value.take(180)).apply()
+
+    var tiktokDisplayName: String
+        get() = prefs.getString("tiktok_display_name", "") ?: ""
+        set(value) = prefs.edit().putString("tiktok_display_name", value.take(80)).apply()
 
     var overlayUrl: String
         get() = prefs.getString("overlay_url", "") ?: ""
