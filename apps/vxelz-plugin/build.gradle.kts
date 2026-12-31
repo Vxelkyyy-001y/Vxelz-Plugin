@@ -3,8 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-fun configValue(name: String): String =
-    (project.findProperty(name)?.toString() ?: System.getenv(name) ?: "")
+fun configValue(name: String, fallback: String = ""): String =
+    (project.findProperty(name)?.toString() ?: System.getenv(name) ?: fallback)
         .replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
