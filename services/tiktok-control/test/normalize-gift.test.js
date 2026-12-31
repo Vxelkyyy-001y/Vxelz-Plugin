@@ -26,3 +26,19 @@ test("uses safe defaults for incomplete gift events", () => {
   assert.equal(event.giftId, "");
   assert.equal(event.giftName, "");
 });
+
+test("normalizes the flat GiftMessage fields used by TikTokLiveConnector", () => {
+  const event = normalizeGiftEvent({
+    giftId: 5655,
+    giftName: "Rose",
+    diamondCount: 1,
+    repeatCount: 4,
+    user: { uniqueId: "creator_viewer", nickname: "Viewer Name" }
+  });
+  assert.equal(event.giftId, "5655");
+  assert.equal(event.giftName, "Rose");
+  assert.equal(event.amount, 4);
+  assert.equal(event.diamondCount, 1);
+  assert.equal(event.senderUsername, "creator_viewer");
+  assert.equal(event.senderName, "Viewer Name");
+});
