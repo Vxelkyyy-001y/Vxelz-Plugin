@@ -1,18 +1,14 @@
-name: Public Overlay Worker and TikTok Connector Check
+name: Public Overlay Worker Check
 
 on:
   push:
     branches: [main]
     paths:
       - "services/public-overlay/**"
-      - "services/tiktok-connector/**"
-      - "render.yaml"
       - ".github/workflows/overlay-check.yml"
   pull_request:
     paths:
       - "services/public-overlay/**"
-      - "services/tiktok-connector/**"
-      - "render.yaml"
   workflow_dispatch:
 
 permissions:
@@ -31,12 +27,9 @@ jobs:
       - name: Install Wrangler
         working-directory: services/public-overlay
         run: npm install --no-audit --no-fund
+      - name: Check Worker syntax
+        working-directory: services/public-overlay
+        run: node --check src/index.js
       - name: Validate Cloudflare Worker bundle
         working-directory: services/public-overlay
         run: npx wrangler deploy --dry-run --outdir dist
-      - name: Install TikTok connector dependencies
-        working-directory: services/tiktok-connector
-        run: npm install --no-audit --no-fund
-      - name: Validate TikTok connector syntax
-        working-directory: services/tiktok-connector
-        run: node --check src/index.js
