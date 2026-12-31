@@ -109,17 +109,22 @@ async function startTikTokSession(accountId, username) {
   const session = { connection, username };
   liveConnections.set(accountId, session);
 
+  const isCurrent = () => liveConnections.get(accountId)?.connection === connection;
   connection.on("connected", state => {
+    if (!isCurrent()) return;
     broadcast(accountId, { type: "status", status: "connected", roomId: String(state?.roomId || "") });
   });
   connection.on("disconnected", () => {
+    if (!isCurrent()) return;
     liveConnections.delete(accountId);
     broadcast(accountId, { type: "status", status: "disconnected" });
   });
   connection.on("error", error => {
+    if (!isCurrent()) return;
     broadcast(accountId, { type: "status", status: "error", message: String(error?.message || error) });
   });
   connection.on("gift", data => {
+    if (!isCurrent()) return;
     const normalized = normalizeGiftEvent(data);
     if (normalized.giftId || normalized.giftName) broadcast(accountId, normalized);
   });
