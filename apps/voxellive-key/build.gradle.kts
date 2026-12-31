@@ -7,10 +7,10 @@ fun configValue(name: String): String =
         .replace("\\", "\\\\").replace("\"", "\\\"")
 android {
     namespace = "com.vxelz.voxellivekey"
-    compileSdk = 36
+    compileSdk = 35
     defaultConfig {
         applicationId = "com.vxelz.voxellivekey"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
