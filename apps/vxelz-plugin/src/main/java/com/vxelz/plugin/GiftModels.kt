@@ -6,30 +6,30 @@ import org.json.JSONObject
 data class GiftRule(
     val giftName: String,
     val giftId: String,
-    val iconUri: String = "",
+    val iconDataUrl: String = "",
     val customText: String = "",
     val animation: String = "Glow + Rotate + Pulse",
     val durationMs: Long = 4500,
-    val fallbackIconUri: String = ""
+    val fallbackIconDataUrl: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("giftName", giftName)
         .put("giftId", giftId)
-        .put("iconUri", iconUri)
+        .put("iconDataUrl", iconDataUrl)
         .put("customText", customText)
         .put("animation", animation)
         .put("durationMs", durationMs)
-        .put("fallbackIconUri", fallbackIconUri)
+        .put("fallbackIconDataUrl", fallbackIconDataUrl)
 
     companion object {
         fun fromJson(json: JSONObject) = GiftRule(
             giftName = json.optString("giftName"),
             giftId = json.optString("giftId"),
-            iconUri = json.optString("iconUri"),
+            iconDataUrl = json.optString("iconDataUrl"),
             customText = json.optString("customText"),
             animation = json.optString("animation", "Glow + Rotate + Pulse"),
-            durationMs = json.optLong("durationMs", 4500).coerceIn(1500, 30000),
-            fallbackIconUri = json.optString("fallbackIconUri")
+            durationMs = json.optLong("durationMs", 4500).coerceIn(1000, 30000),
+            fallbackIconDataUrl = json.optString("fallbackIconDataUrl")
         )
 
         fun listToJson(rules: List<GiftRule>): JSONArray =
