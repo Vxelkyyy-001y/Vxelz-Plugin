@@ -26,8 +26,9 @@ Dokumen ini hanya memuat fitur yang telah disetujui pengguna. Fitur atau perilak
 3. Persetujuan Admin.
 4. URL Public untuk Overlay Gift Icon. URL/layanan harus dibuat baru khusus proyek ini, bukan menggunakan URL atau Worker bekas VoxelLive.
 5. Notifikasi untuk mengetahui TikTok dan Minecraft terhubung atau tidak.
-6. Tombol Auto Connect agar pengguna tidak perlu kembali melakukan koneksi TikTok secara manual.
-7. Sistem Independent: setiap akun mempunyai WebSocket sendiri dan monitoring TikTok sendiri. Satu akun = satu WebSocket dan satu monitoring TikTok.
+6. Tombol Connect TikTok manual menggunakan username yang dimasukkan pengguna. Tidak ada Auto Connect.
+7. Monitoring LIVE menampilkan status koneksi, jumlah penonton, chat/aktivitas, dan event gift yang diterima.
+8. Sistem Independent: setiap akun mempunyai WebSocket sendiri dan monitoring TikTok sendiri. Satu akun = satu WebSocket dan satu monitoring TikTok.
 
 ## 2. VoxelLive Key
 
