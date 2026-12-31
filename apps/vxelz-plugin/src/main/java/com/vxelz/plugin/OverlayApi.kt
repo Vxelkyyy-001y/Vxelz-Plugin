@@ -35,7 +35,13 @@ object OverlayApi {
 
     fun createPublicUrl(context: Context): String {
         val prefs = PluginPrefs(context)
-        val response = request("/api/accounts", "POST", JSONObject().put("accountId", prefs.accountId))
+        if (prefs.deviceToken.isBlank()) throw IOException("Sesi perangkat belum terdaftar. Hubungkan akun terlebih dahulu.")
+        val response = request(
+            "/api/accounts",
+            "POST",
+            JSONObject().put("accountId", prefs.accountId),
+            prefs.deviceToken
+        )
         val url = response.optString("url")
         val token = response.optString("token")
         if (url.isBlank() || token.isBlank()) throw IOException("Overlay service tidak mengembalikan URL/token.")
