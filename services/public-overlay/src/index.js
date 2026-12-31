@@ -1,5 +1,3 @@
-import { TikTokLiveConnection } from "tiktok-live-connector";
-
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const ADMIN_INDEX_ID = "__vxelz_admin_index__";
 
@@ -52,6 +50,26 @@ async function accountRequest(stub, path, init = {}) {
   const target = "https://account.internal" + path;
   if (init instanceof Request) return stub.fetch(new Request(target, init));
   return stub.fetch(target, init);
+}
+
+function connectorBase(env) {
+  return String(env.TIKTOK_CONNECTOR_URL || "").replace(/\/+$/, "");
+}
+
+async function callTikTokConnector(env, path, payload = {}) {
+  const base = connectorBase(env);
+  const secret = env.CONNECTOR_SECRET || "";
+  if (!base || secret.length < 24) {
+    return json({ error: "TikTok connector belum dikonfigurasi di Cloudflare." }, 503);
+  }
+  return fetch(base + path, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-connector-secret": secret
+    },
+    body: JSON.stringify(payload)
+  });
 }
 
 export default {
@@ -114,11 +132,27 @@ export default {
       return new Response(response.body, response);
     }
 
+    const connectorEventMatch = /^\/api\/internal\/connector\/([0-9a-f-]{36})\/event$/i.exec(url.pathname);
+    if (connectorEventMatch && request.method === "POST" && validId(connectorEventMatch[1])) {
+      const expected = env.CONNECTOR_SECRET || "";
+      const provided = request.headers.get("x-connector-secret") || "";
+      if (expected.length < 24 || !equalConstantTime(provided, expected)) {
+        return json({ error: "Connector authentication failed." }, 403);
+      }
+      const response = await accountRequest(accountStub(env, connectorEventMatch[1]), "/connector/event", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: await request.text()
+      });
+      return new Response(response.body, response);
+    }
+
     const tiktokMatch = /^\/api\/accounts\/([0-9a-f-]{36})\/tiktok$/i.exec(url.pathname);
     if (tiktokMatch && validId(tiktokMatch[1])) {
-      const stub = accountStub(env, tiktokMatch[1]);
+      const accountId = tiktokMatch[1];
+      const stub = accountStub(env, accountId);
       if (request.method === "POST") {
-        const response = await accountRequest(stub, "/account/tiktok", {
+        const authorization = await accountRequest(stub, "/account/tiktok", {
           method: "POST",
           headers: {
             authorization: "Bearer " + bearer(request),
@@ -126,14 +160,30 @@ export default {
           },
           body: await request.text()
         });
-        return new Response(response.body, response);
+        if (!authorization.ok) return new Response(authorization.body, authorization);
+        const details = await authorization.json().catch(() => ({}));
+        const connected = await callTikTokConnector(env, "/accounts/" + accountId + "/connect", {
+          username: details.username
+        });
+        if (!connected.ok) {
+          const failure = await connected.json().catch(() => ({}));
+          await accountRequest(stub, "/connector/event", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ type: "status", status: "error", message: failure.error || "TikTok connector gagal dihubungi." })
+          });
+          return json({ error: failure.error || "TikTok connector gagal dihubungi." }, connected.status);
+        }
+        return json({ status: "connecting" }, 202);
       }
       if (request.method === "DELETE") {
-        const response = await accountRequest(stub, "/account/tiktok", {
+        const authorization = await accountRequest(stub, "/account/tiktok", {
           method: "DELETE",
           headers: { authorization: "Bearer " + bearer(request) }
         });
-        return new Response(response.body, response);
+        if (!authorization.ok) return new Response(authorization.body, authorization);
+        await callTikTokConnector(env, "/accounts/" + accountId + "/disconnect");
+        return json({ status: "disconnected" });
       }
     }
 
@@ -160,10 +210,49 @@ export default {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ status: action === "approve" ? "approved" : "blocked" })
       });
+      if (response.ok && action === "block") {
+        await callTikTokConnector(env, "/accounts/" + accountId + "/disconnect");
+      }
       return new Response(response.body, response);
     }
 
     // One WebSocket room per installation/account; account tokens are checked in the DO.
+    if (url.pathname === "/connector/event" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== "object") return json({ error: "Invalid connector event." }, 400);
+      const accountStatus = await this.state.storage.get("accountStatus") || "pending";
+      if (accountStatus === "blocked") return json({ error: "Account blocked." }, 403);
+
+      if (body.type === "status") {
+        const status = String(body.status || "");
+        if (!["connecting", "connected", "disconnected", "error"].includes(status)) {
+          return json({ error: "Invalid TikTok status." }, 400);
+        }
+        await this.state.storage.put("tiktokStatus", status);
+        await this.state.storage.put("updatedAt", new Date().toISOString());
+        this.broadcast({
+          type: "status",
+          status,
+          ...(body.message ? { message: String(body.message).slice(0, 300) } : {})
+        });
+        return json({ status: "accepted" });
+      }
+
+      if (body.type === "gift") {
+        const gift = {
+          type: "gift",
+          giftId: String(body.giftId || "").slice(0, 80),
+          giftName: String(body.giftName || "").slice(0, 120),
+          amount: Math.max(1, Math.min(100000, Number(body.amount) || 1)),
+          senderName: String(body.senderName || "").slice(0, 120),
+          senderUsername: String(body.senderUsername || "").slice(0, 80)
+        };
+        this.broadcast(gift);
+        return json({ status: "accepted" });
+      }
+      return json({ error: "Unknown connector event." }, 400);
+    }
+
     const socketMatch = /^\/ws\/([0-9a-f-]{36})$/i.exec(url.pathname);
     if (socketMatch && request.headers.get("Upgrade")?.toLowerCase() === "websocket" && validId(socketMatch[1])) {
       return accountStub(env, socketMatch[1]).fetch(request);
@@ -229,7 +318,6 @@ export class OverlayRoom {
   constructor(state, env) {
     this.state = state;
     this.env = env;
-    this.tiktokConnection = null;
   }
 
   async verifyDevice(request) {
@@ -317,7 +405,8 @@ export class OverlayRoom {
       await this.state.storage.put("accountStatus", body.status);
       await this.state.storage.put("updatedAt", new Date().toISOString());
       if (body.status === "blocked") {
-        await this.stopTikTok();
+        await this.state.storage.put("tiktokStatus", "disconnected");
+        this.broadcast({ type: "status", status: "disconnected" });
         for (const ws of this.state.getWebSockets()) {
           try { ws.close(4003, "Blocked by admin"); } catch {}
         }
@@ -332,22 +421,19 @@ export class OverlayRoom {
       const body = await request.json().catch(() => null);
       const username = String(body?.username || "").trim().replace(/^@/, "");
       if (!/^[A-Za-z0-9._]{2,24}$/.test(username)) return json({ error: "Username TikTok tidak valid." }, 400);
-      try {
-        await this.startTikTok(username);
-        await this.state.storage.put("tiktokUsername", username);
-        await this.state.storage.put("updatedAt", new Date().toISOString());
-        return json({ status: "connected" });
-      } catch (error) {
-        await this.state.storage.put("tiktokStatus", "error");
-        this.broadcast({ type: "status", status: "error", message: String(error?.message || error) });
-        return json({ error: String(error?.message || "TikTok connection failed.") }, 502);
-      }
+      await this.state.storage.put("tiktokUsername", username);
+      await this.state.storage.put("tiktokStatus", "connecting");
+      await this.state.storage.put("updatedAt", new Date().toISOString());
+      this.broadcast({ type: "status", status: "connecting" });
+      return json({ status: "connecting", accountId: await this.state.storage.get("accountId"), username });
     }
 
     if (url.pathname === "/account/tiktok" && request.method === "DELETE") {
       const auth = await this.verifyDevice(request);
       if (!auth.ok) return auth.response;
-      await this.stopTikTok();
+      await this.state.storage.put("tiktokStatus", "disconnected");
+      await this.state.storage.put("updatedAt", new Date().toISOString());
+      this.broadcast({ type: "status", status: "disconnected" });
       return json({ status: "disconnected" });
     }
 
@@ -427,57 +513,6 @@ export class OverlayRoom {
     for (const ws of this.state.getWebSockets()) {
       try { ws.send(encoded); } catch {}
     }
-  }
-
-  async startTikTok(username) {
-    await this.stopTikTok();
-    const connection = new TikTokLiveConnection(username, { enableExtendedGiftInfo: true });
-    this.tiktokConnection = connection;
-    const isCurrent = () => this.tiktokConnection === connection;
-
-    connection.on("connected", state => {
-      if (!isCurrent()) return;
-      this.state.storage.put("tiktokStatus", "connected");
-      this.broadcast({ type: "status", status: "connected", roomId: String(state?.roomId || "") });
-    });
-    connection.on("disconnected", () => {
-      if (!isCurrent()) return;
-      this.tiktokConnection = null;
-      this.state.storage.put("tiktokStatus", "disconnected");
-      this.broadcast({ type: "status", status: "disconnected" });
-    });
-    connection.on("error", error => {
-      if (!isCurrent()) return;
-      this.state.storage.put("tiktokStatus", "error");
-      this.broadcast({ type: "status", status: "error", message: String(error?.message || error) });
-    });
-    connection.on("gift", event => {
-      if (!isCurrent()) return;
-      const gift = event?.gift || event?.extendedGiftInfo || {};
-      const streakable = Number(gift?.type ?? event?.giftType ?? 0) === 1;
-      if (streakable && Number(event?.repeatEnd ?? 0) !== 1 && event?.repeatEnd !== true) return;
-      this.broadcast({
-        type: "gift",
-        giftId: String(event?.giftId ?? gift?.id ?? ""),
-        giftName: String(gift?.name ?? gift?.giftName ?? event?.giftName ?? ""),
-        amount: Math.max(1, Number(event?.repeatCount ?? 1) || 1),
-        senderName: String(event?.user?.nickname ?? event?.user?.displayId ?? ""),
-        senderUsername: String(event?.user?.uniqueId ?? event?.user?.displayId ?? "")
-      });
-    });
-
-    await connection.connect();
-    this.state.storage.put("tiktokStatus", "connected");
-  }
-
-  async stopTikTok() {
-    const connection = this.tiktokConnection;
-    this.tiktokConnection = null;
-    if (connection) {
-      try { await connection.disconnect(); } catch {}
-    }
-    await this.state.storage.put("tiktokStatus", "disconnected");
-    this.broadcast({ type: "status", status: "disconnected" });
   }
 
   webSocketMessage(_ws, _message) {}
