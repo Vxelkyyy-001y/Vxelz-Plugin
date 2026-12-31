@@ -11,10 +11,21 @@ Tidak ada Factory App. Jangan menambahkan fitur di luar `SPECIFICATION.md` tanpa
 
 - `apps/vxelz-plugin/` — Android app Vxelz Plugin.
 - `apps/voxellive-key/` — Android app VoxelLive Key.
-- `services/tiktok-control/` — TikTok LIVE connector, per-account monitor, session API, approval/block API, dan per-account app WebSocket relay.
-- `services/public-overlay/` — Cloudflare Worker baru dan Durable Object untuk Public Gift Icon Overlay. Tidak memakai Worker/URL bekas VoxelLive.
-- `docs/DEPLOYMENT.md` — urutan deploy layanan dan secret yang diperlukan.
+- `services/public-overlay/` — Cloudflare Worker baru untuk account API, approval/block, per-account TikTok LIVE connector, dan Public Gift Icon Overlay.
+- `docs/DEPLOYMENT.md` — konfigurasi Cloudflare secret dan build.
 - `SPECIFICATION.md` — spesifikasi yang telah disetujui.
+
+## URLs
+
+Cloudflare Worker Vxelz Plugin:
+
+`https://vxelz-plugin.zyuwafiqillah.workers.dev`
+
+Health endpoint:
+
+`https://vxelz-plugin.zyuwafiqillah.workers.dev/health`
+
+Jangan menggunakan URL atau Worker bekas VoxelLive.
 
 ## Build Android
 
@@ -24,13 +35,13 @@ Hasil build tersedia sebagai dua artifact:
 - `Vxelz-Plugin-APK`
 - `VoxelLive-Key-APK`
 
-Untuk build dengan koneksi layanan yang benar, konfigurasi repository secrets sesuai `docs/DEPLOYMENT.md` sebelum menjalankan ulang workflow.
+Default API dan Overlay base URL di Gradle mengarah ke Worker di atas. VoxelLive Key membutuhkan `VOXELLIVE_KEY_ADMIN_KEY` di GitHub Actions, sama dengan secret `ADMIN_API_KEY` pada Cloudflare Worker.
 
 ## Verifikasi dan batas status
 
-Build APK yang hijau hanya membuktikan source Android berhasil dikompilasi dan artifact berhasil diunggah. Itu tidak membuktikan TikTok LIVE nyata, koneksi Minecraft Bedrock, deployment Cloudflare, atau OBS telah diuji di perangkat. Status verifikasi terbaru ada di `docs/IMPLEMENTATION_STATUS.md`.
+Build APK yang hijau hanya membuktikan source Android berhasil dikompilasi dan artifact berhasil diunggah. Itu tidak membuktikan TikTok LIVE nyata, koneksi Minecraft Bedrock, deployment Cloudflare, atau OBS telah diuji di perangkat.
 
-TikTok connector yang digunakan bersifat tidak resmi dan bergantung pada protokol LIVE internal TikTok; kompatibilitas perlu diuji ulang saat TikTok melakukan perubahan.
+TikTok connector yang digunakan bersifat tidak resmi dan bergantung pada protokol LIVE internal TikTok; kompatibilitas perlu diuji ulang saat TikTok melakukan perubahan. Layanan Cloudflare Free memiliki kuota dan batas runtime; pantau penggunaan saat menguji beberapa akun.
 
 ## Aturan proyek
 
@@ -40,3 +51,4 @@ TikTok connector yang digunakan bersifat tidak resmi dan bergantung pada protoko
 - Jangan menambah fitur tanpa persetujuan eksplisit.
 - Setiap akun harus mempunyai WebSocket dan monitoring TikTok sendiri.
 - Public Overlay memakai Worker dan URL baru khusus Vxelz Plugin.
+- Jangan membagikan APK VoxelLive Key kepada pelanggan karena admin key ditanam saat build dan dapat diekstrak dari APK.
