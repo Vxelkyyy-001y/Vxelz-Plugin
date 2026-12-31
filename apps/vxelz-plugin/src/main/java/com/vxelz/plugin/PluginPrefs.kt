@@ -41,6 +41,10 @@ class PluginPrefs(context: Context) {
         get() = prefs.getBoolean("minecraft_connected", false)
         set(value) = prefs.edit().putBoolean("minecraft_connected", value).apply()
 
+    var minecraftServerRunning: Boolean
+        get() = prefs.getBoolean("minecraft_server_running", false)
+        set(value) = prefs.edit().putBoolean("minecraft_server_running", value).apply()
+
     var tiktokConnected: Boolean
         get() = prefs.getBoolean("tiktok_connected", false)
         set(value) = prefs.edit().putBoolean("tiktok_connected", value).apply()
