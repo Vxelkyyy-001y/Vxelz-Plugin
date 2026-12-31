@@ -166,7 +166,7 @@ export default {
     // One WebSocket room per installation/account; account tokens are checked in the DO.
     const socketMatch = /^\/ws\/([0-9a-f-]{36})$/i.exec(url.pathname);
     if (socketMatch && request.headers.get("Upgrade")?.toLowerCase() === "websocket" && validId(socketMatch[1])) {
-      return accountRequest(accountStub(env, socketMatch[1]), url.pathname + url.search, request);
+      return accountStub(env, socketMatch[1]).fetch(request);
     }
 
     // Create a new public overlay URL only for an approved device.
@@ -203,14 +203,14 @@ export default {
     const eventMatch = /^\/api\/overlay\/([0-9a-f-]{36})\/event$/i.exec(url.pathname);
     if (eventMatch && request.method === "POST") {
       if (!validId(eventMatch[1])) return json({ error: "Overlay id tidak valid." }, 400);
-      const response = await accountRequest(accountStub(env, eventMatch[1]), "/event", request);
+      const response = await accountStub(env, eventMatch[1]).fetch(request);
       return new Response(response.body, response);
     }
 
     const currentMatch = /^\/api\/overlay\/([0-9a-f-]{36})\/current$/i.exec(url.pathname);
     if (currentMatch && request.method === "GET") {
       if (!validId(currentMatch[1])) return json({ error: "Overlay id tidak valid." }, 400);
-      const response = await accountRequest(accountStub(env, currentMatch[1]), "/current");
+      const response = await accountStub(env, currentMatch[1]).fetch(request);
       return new Response(response.body, response);
     }
 
@@ -381,7 +381,7 @@ export class OverlayRoom {
       return json({ status: "initialized" });
     }
 
-    if (url.pathname === "/event" && request.method === "POST") {
+    if ((url.pathname === "/event" || /^\/api\/overlay\/[0-9a-f-]{36}\/event$/i.test(url.pathname)) && request.method === "POST") {
       const expected = await this.state.storage.get("tokenHash");
       const writeToken = bearer(request);
       if (!expected || !writeToken || !equalConstantTime(await hash(writeToken), expected)) {
@@ -413,7 +413,7 @@ export class OverlayRoom {
       return json({ status: "published", updatedAt });
     }
 
-    if (url.pathname === "/current" && request.method === "GET") {
+    if ((url.pathname === "/current" || /^\/api\/overlay\/[0-9a-f-]{36}\/current$/i.test(url.pathname)) && request.method === "GET") {
       const current = await this.state.storage.get("currentEvent");
       if (!current || current.expiresAt <= Date.now()) return json({ event: null, updatedAt: 0 });
       return json({ event: current.event, updatedAt: current.updatedAt });
