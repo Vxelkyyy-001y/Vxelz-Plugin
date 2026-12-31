@@ -1,49 +1,60 @@
-# Deployment dan Build
+# Deployment dan Build Vxelz Plugin
 
-Dokumen ini menjelaskan hal yang diperlukan agar source dalam repository dapat berbicara ke layanan nyata.
+Public Overlay dan Control API akun/admin sekarang berada pada satu Cloudflare Worker baru:
 
-## 1. TikTok Control API
+`https://vxelz-plugin.zyuwafiqillah.workers.dev`
 
-Folder: `services/tiktok-control/`.
+Tidak perlu VPS Node.js eksternal untuk endpoint akun, persetujuan, Block pelanggan, dan Overlay. TikTok LIVE monitoring dicoba per akun melalui Durable Object dengan `tiktok-live-connector`; koneksi TikTok nyata tetap harus diuji karena library ini tidak resmi dan kompatibilitas runtime Workers perlu diverifikasi.
 
-1. Jalankan layanan menggunakan Docker Compose atau Node.js 22+ pada host yang dapat menerima HTTPS/WSS publik.
-2. Atur `ADMIN_API_KEY` dengan nilai rahasia yang panjang dan acak.
-3. Pastikan file data `/data/accounts.json` tersimpan pada volume persisten. Jangan menjalankan tanpa volume persisten.
-4. Letakkan reverse proxy TLS di depan port layanan `8080`; Android menggunakan HTTPS untuk API dan WSS untuk relay.
-5. Verifikasi endpoint `/health` pada origin HTTPS.
+## 1. Cloudflare Worker
 
-Alamat HTTPS origin ini menjadi nilai secret GitHub `PLUGIN_API_BASE_URL`.
+Folder source: `services/public-overlay/`.
 
-## 2. Public Gift Icon Overlay baru
+Worker harus sudah ter-deploy dari repository dan mengembalikan status OK pada:
 
-Folder: `services/public-overlay/`.
+`https://vxelz-plugin.zyuwafiqillah.workers.dev/health`
 
-1. Jalankan `npm install`.
-2. Jalankan `npx wrangler login` pada akun Cloudflare yang akan memiliki Worker baru ini.
-3. Masukkan HTTPS origin TikTok Control API dengan `npx wrangler secret put PLUGIN_API_BASE_URL`.
-4. Jalankan `npm run deploy`.
-5. Verifikasi `/health` pada alamat Worker yang baru dibuat. Worker ini berbeda dari semua Worker VoxelLive lama.
-6. Simpan origin Worker HTTPS tersebut sebagai secret GitHub `PLUGIN_OVERLAY_API_BASE_URL`.
-
-Worker memverifikasi device token ke TikTok Control API dan hanya membuat URL overlay setelah status account `approved`. Overlay ID diikat ke device token yang terverifikasi pertama kali.
-
-## 3. GitHub repository secrets
-
-Di Settings → Secrets and variables → Actions, siapkan:
+Di Cloudflare Dashboard > Worker `vxelz-plugin` > Settings > Variables and Secrets, tambahkan secret:
 
 | Secret | Nilai |
 |---|---|
-| `PLUGIN_API_BASE_URL` | HTTPS origin TikTok Control API |
-| `PLUGIN_OVERLAY_API_BASE_URL` | HTTPS origin Worker Public Overlay baru |
-| `VOXELLIVE_KEY_ADMIN_KEY` | Nilai yang sama dengan `ADMIN_API_KEY` pada TikTok Control API |
+| `ADMIN_API_KEY` | Rahasia acak yang panjang (minimal 24 karakter) |
 
-`VoxelLive Key` tidak memiliki password field. Admin API key disuntikkan saat APK di-build dan tidak ditampilkan di antarmuka; karena ditanam ke APK, APK VoxelLive Key harus dijaga hanya untuk admin. Orang yang memiliki file APK bisa mencoba mengekstrak nilai yang tertanam di dalamnya.
+Simpan nilai ini secara pribadi. Jangan kirim nilainya ke chat atau commit ke repository.
 
-## 4. Build
+## 2. GitHub Actions Secret
 
-Setelah ketiga secret dikonfigurasi, buka Actions → **Build Vxelz Plugin and VoxelLive Key** → Run workflow. Unduh artifact:
+Di GitHub repository > Settings > Secrets and variables > Actions, tambahkan:
 
-- `Vxelz-Plugin-APK`
-- `VoxelLive-Key-APK`
+| Secret | Nilai |
+|---|---|
+| `VOXELLIVE_KEY_ADMIN_KEY` | Nilai yang sama persis dengan `ADMIN_API_KEY` di Cloudflare |
 
-Build hijau hanya memverifikasi kompilasi APK dan upload artifact. Setelah deploy, uji TikTok LIVE, Minecraft Bedrock WebSocket, status admin, dan OBS overlay pada perangkat nyata.
+`PLUGIN_API_BASE_URL` dan `PLUGIN_OVERLAY_API_BASE_URL` sekarang memiliki default ke Worker Vxelz Plugin di konfigurasi Gradle, jadi keduanya tidak wajib diisi untuk build standar.
+
+**Penting:** VoxelLive Key tidak menampilkan kolom password, tetapi admin key yang dibangun ke APK dapat diekstrak dari APK. Jangan membagikan APK VoxelLive Key kepada pelanggan. Gunakan APK itu hanya untuk admin.
+
+## 3. Build APK
+
+Setelah secret admin dibuat di kedua tempat:
+
+1. Buka GitHub Actions.
+2. Pilih **Build Vxelz Plugin and VoxelLive Key**.
+3. Klik **Run workflow** pada branch `main`.
+4. Tunggu kedua job selesai.
+5. Unduh artifact `Vxelz-Plugin-APK` dan `VoxelLive-Key-APK`.
+
+## 4. Uji
+
+- Buka `/health` untuk memastikan Worker online.
+- Jalankan Vxelz Plugin dan buat sesi akun.
+- Jalankan VoxelLive Key untuk melihat akun pending.
+- Setujui akun, lalu coba sambungkan TikTok LIVE.
+- Buat Public Overlay URL dan buka dengan OBS Browser Source.
+- Uji hadiah LIVE nyata. Build hijau saja tidak membuktikan TikTok LIVE atau OBS berfungsi.
+
+## Batasan
+
+- TikTok LIVE Connector adalah library tidak resmi dan membaca protokol internal TikTok; TikTok dapat mengubah protokol kapan saja.
+- Runtime Cloudflare Workers memiliki batas CPU, koneksi, dan penggunaan gratis. Banyak koneksi LIVE yang berjalan lama dapat melampaui kuota gratis.
+- Koneksi TikTok yang dijalankan dalam Durable Object perlu diuji untuk ketahanan koneksi/reconnect dan pemakaian kuota. Jangan menganggap production-ready hanya berdasarkan build.
