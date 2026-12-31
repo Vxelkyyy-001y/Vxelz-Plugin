@@ -55,13 +55,30 @@ export default {
       const accountId = String(body?.accountId || "");
       if (!validId(accountId)) return json({ error: "accountId harus UUID." }, 400);
 
+      const deviceToken = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!deviceToken || !env.PLUGIN_API_BASE_URL) {
+        return json({ error: "Autentikasi perangkat atau API origin belum dikonfigurasi." }, 401);
+      }
+      const accountResponse = await fetch(
+        new URL("/api/accounts/" + accountId + "/status", env.PLUGIN_API_BASE_URL),
+        { headers: { authorization: "Bearer " + deviceToken, accept: "application/json" } }
+      ).catch(() => null);
+      if (!accountResponse?.ok) return json({ error: "Perangkat tidak terdaftar pada Vxelz Plugin API." }, 403);
+      const account = await accountResponse.json().catch(() => null);
+      if (account?.status !== "approved") return json({ error: "Overlay hanya tersedia setelah persetujuan admin." }, 403);
+
       const token = randomToken();
       const stub = await roomStub(env, accountId);
       const initialized = await stub.fetch("https://overlay-room/init", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ accountId, tokenHash: await hash(token) })
+        body: JSON.stringify({
+          accountId,
+          tokenHash: await hash(token),
+          deviceTokenHash: await hash(deviceToken)
+        })
       });
+      if (initialized.status === 409) return json({ error: "Overlay ID sudah terikat ke perangkat lain." }, 409);
       if (!initialized.ok) return json({ error: "Gagal membuat overlay account." }, 502);
       return json({
         accountId,
@@ -109,9 +126,13 @@ export class OverlayRoom {
     if (url.pathname === "/init" && request.method === "POST") {
       const body = await request.json().catch(() => null);
       if (!body?.tokenHash || !body?.accountId) return json({ error: "Invalid init payload." }, 400);
+      const currentDeviceHash = await this.state.storage.get("deviceTokenHash");
+      if (currentDeviceHash && !equalConstantTime(currentDeviceHash, body.deviceTokenHash || "")) {
+        return json({ error: "Overlay ID sudah terikat ke perangkat lain." }, 409);
+      }
       await this.state.storage.put("accountId", body.accountId);
+      await this.state.storage.put("deviceTokenHash", body.deviceTokenHash);
       await this.state.storage.put("tokenHash", body.tokenHash);
-      await this.state.storage.delete("currentEvent");
       return json({ status: "initialized" });
     }
 
