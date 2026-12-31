@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vxelz-plugin-public-overlay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-31",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "OVERLAY_ROOMS",
+        "class_name": "OverlayRoom"
+      }
+    ]
+  },
+  "exports": {
+    "OverlayRoom": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
+}
