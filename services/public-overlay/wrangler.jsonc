@@ -16,5 +16,8 @@
       "type": "durable-object",
       "storage": "sqlite"
     }
-  }
+  },
+  "compatibility_flags": [
+    "nodejs_compat"
+  ]
 }
