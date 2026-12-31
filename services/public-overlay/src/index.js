@@ -55,7 +55,7 @@ export default {
       const accountId = String(body?.accountId || "");
       if (!validId(accountId)) return json({ error: "accountId harus UUID." }, 400);
 
-      const deviceToken = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      const deviceToken = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!deviceToken || !env.PLUGIN_API_BASE_URL) {
         return json({ error: "Autentikasi perangkat atau API origin belum dikonfigurasi." }, 401);
       }
