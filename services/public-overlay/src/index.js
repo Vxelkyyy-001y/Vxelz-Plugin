@@ -1,4 +1,7 @@
+import { TikTokLiveConnection } from "tiktok-live-connector";
+
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+const ADMIN_INDEX_ID = "__vxelz_admin_index__";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -27,21 +30,39 @@ function equalConstantTime(left, right) {
   return result === 0;
 }
 
-async function roomStub(env, id) {
-  const objectId = env.OVERLAY_ROOMS.idFromName(id);
-  return env.OVERLAY_ROOMS.get(objectId);
+function bearer(request) {
+  return (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+}
+
+function accountStub(env, id) {
+  return env.OVERLAY_ROOMS.get(env.OVERLAY_ROOMS.idFromName(id));
+}
+
+function adminIndexStub(env) {
+  return env.OVERLAY_ROOMS.get(env.OVERLAY_ROOMS.idFromName(ADMIN_INDEX_ID));
+}
+
+async function adminAuthorized(request, env) {
+  const expected = env.ADMIN_API_KEY || "";
+  const provided = request.headers.get("x-admin-key") || "";
+  return expected.length >= 24 && equalConstantTime(provided, expected);
+}
+
+async function accountRequest(stub, path, init = {}) {
+  return stub.fetch("https://account.internal" + path, init);
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
         headers: {
           "access-control-allow-origin": "*",
-          "access-control-allow-methods": "GET,POST,OPTIONS",
-          "access-control-allow-headers": "authorization,content-type"
+          "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
+          "access-control-allow-headers": "authorization,x-admin-key,content-type"
         }
       });
     }
@@ -50,26 +71,120 @@ export default {
       return json({ service: "vxelz-plugin-public-overlay", status: "ok" });
     }
 
-    if (url.pathname === "/api/accounts" && request.method === "POST") {
+    // Create or resume the installation-specific device session.
+    if (url.pathname === "/api/accounts/session" && request.method === "POST") {
       const body = await request.json().catch(() => null);
       const accountId = String(body?.accountId || "");
       if (!validId(accountId)) return json({ error: "accountId harus UUID." }, 400);
 
-      const deviceToken = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-      if (!deviceToken || !env.PLUGIN_API_BASE_URL) {
-        return json({ error: "Autentikasi perangkat atau API origin belum dikonfigurasi." }, 401);
+      const supplied = String(body?.deviceToken || "");
+      const deviceToken = supplied || randomToken();
+      const stub = accountStub(env, accountId);
+      const result = await accountRequest(stub, "/account/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          accountId,
+          deviceTokenHash: await hash(deviceToken),
+          createIfMissing: !supplied
+        })
+      });
+      const raw = await result.json().catch(() => ({}));
+      if (!result.ok) return json(raw, result.status);
+
+      const index = await adminIndexStub(env).fetch("https://index.internal/index/add", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ accountId })
+      });
+      if (!index.ok) return json({ error: "Gagal mendaftarkan akun ke indeks admin." }, 502);
+
+      return json({ accountId, deviceToken, status: raw.status || "pending" });
+    }
+
+    const accountStatusMatch = /^\/api\/accounts\/([0-9a-f-]{36})\/status$/i.exec(url.pathname);
+    if (accountStatusMatch && request.method === "GET") {
+      if (!validId(accountStatusMatch[1])) return json({ error: "accountId tidak valid." }, 400);
+      const stub = accountStub(env, accountStatusMatch[1]);
+      const response = await accountRequest(stub, "/account/status", {
+        headers: { authorization: "Bearer " + bearer(request) }
+      });
+      return new Response(response.body, response);
+    }
+
+    const tiktokMatch = /^\/api\/accounts\/([0-9a-f-]{36})\/tiktok$/i.exec(url.pathname);
+    if (tiktokMatch && validId(tiktokMatch[1])) {
+      const stub = accountStub(env, tiktokMatch[1]);
+      if (request.method === "POST") {
+        const response = await accountRequest(stub, "/account/tiktok", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + bearer(request),
+            "content-type": "application/json"
+          },
+          body: await request.text()
+        });
+        return new Response(response.body, response);
       }
-      const accountResponse = await fetch(
-        new URL("/api/accounts/" + accountId + "/status", env.PLUGIN_API_BASE_URL),
-        { headers: { authorization: "Bearer " + deviceToken, accept: "application/json" } }
-      ).catch(() => null);
-      if (!accountResponse?.ok) return json({ error: "Perangkat tidak terdaftar pada Vxelz Plugin API." }, 403);
-      const account = await accountResponse.json().catch(() => null);
-      if (account?.status !== "approved") return json({ error: "Overlay hanya tersedia setelah persetujuan admin." }, 403);
+      if (request.method === "DELETE") {
+        const response = await accountRequest(stub, "/account/tiktok", {
+          method: "DELETE",
+          headers: { authorization: "Bearer " + bearer(request) }
+        });
+        return new Response(response.body, response);
+      }
+    }
+
+    // Admin approval and blocking are protected by a Cloudflare Worker secret.
+    if (url.pathname === "/api/admin/accounts" && request.method === "GET") {
+      if (!(await adminAuthorized(request, env))) return json({ error: "Akses admin ditolak atau ADMIN_API_KEY belum dikonfigurasi." }, 403);
+      const index = await adminIndexStub(env).fetch("https://index.internal/index/list");
+      const ids = (await index.json().catch(() => ({}))).accountIds || [];
+      const accounts = [];
+      for (const accountId of ids) {
+        const response = await accountRequest(accountStub(env, accountId), "/admin/snapshot");
+        if (response.ok) accounts.push(await response.json());
+      }
+      return json({ accounts });
+    }
+
+    const adminActionMatch = /^\/api\/admin\/accounts\/([0-9a-f-]{36})\/(approve|block)$/i.exec(url.pathname);
+    if (adminActionMatch && request.method === "POST") {
+      if (!(await adminAuthorized(request, env))) return json({ error: "Akses admin ditolak atau ADMIN_API_KEY belum dikonfigurasi." }, 403);
+      const [, accountId, action] = adminActionMatch;
+      if (!validId(accountId)) return json({ error: "accountId tidak valid." }, 400);
+      const response = await accountRequest(accountStub(env, accountId), "/admin/set-status", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: action === "approve" ? "approved" : "blocked" })
+      });
+      return new Response(response.body, response);
+    }
+
+    // One WebSocket room per installation/account; account tokens are checked in the DO.
+    const socketMatch = /^\/ws\/([0-9a-f-]{36})$/i.exec(url.pathname);
+    if (socketMatch && request.headers.get("Upgrade")?.toLowerCase() === "websocket" && validId(socketMatch[1])) {
+      return accountRequest(accountStub(env, socketMatch[1]), url.pathname + url.search, request);
+    }
+
+    // Create a new public overlay URL only for an approved device.
+    if (url.pathname === "/api/accounts" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const accountId = String(body?.accountId || "");
+      if (!validId(accountId)) return json({ error: "accountId harus UUID." }, 400);
+      const deviceToken = bearer(request);
+      if (!deviceToken) return json({ error: "Device token wajib ada." }, 401);
+
+      const stub = accountStub(env, accountId);
+      const statusResponse = await accountRequest(stub, "/account/status", {
+        headers: { authorization: "Bearer " + deviceToken }
+      });
+      if (!statusResponse.ok) return new Response(statusResponse.body, statusResponse);
+      const account = await statusResponse.json();
+      if (account.status !== "approved") return json({ error: "Overlay hanya tersedia setelah persetujuan admin." }, 403);
 
       const token = randomToken();
-      const stub = await roomStub(env, accountId);
-      const initialized = await stub.fetch("https://overlay-room/init", {
+      const initialized = await accountRequest(stub, "/init", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -80,26 +195,20 @@ export default {
       });
       if (initialized.status === 409) return json({ error: "Overlay ID sudah terikat ke perangkat lain." }, 409);
       if (!initialized.ok) return json({ error: "Gagal membuat overlay account." }, 502);
-      return json({
-        accountId,
-        token,
-        url: url.origin + "/o/" + accountId
-      });
+      return json({ accountId, token, url: url.origin + "/o/" + accountId });
     }
 
     const eventMatch = /^\/api\/overlay\/([0-9a-f-]{36})\/event$/i.exec(url.pathname);
     if (eventMatch && request.method === "POST") {
       if (!validId(eventMatch[1])) return json({ error: "Overlay id tidak valid." }, 400);
-      const stub = await roomStub(env, eventMatch[1]);
-      const response = await stub.fetch("https://overlay-room/event", request);
+      const response = await accountRequest(accountStub(env, eventMatch[1]), "/event", request);
       return new Response(response.body, response);
     }
 
     const currentMatch = /^\/api\/overlay\/([0-9a-f-]{36})\/current$/i.exec(url.pathname);
     if (currentMatch && request.method === "GET") {
       if (!validId(currentMatch[1])) return json({ error: "Overlay id tidak valid." }, 400);
-      const stub = await roomStub(env, currentMatch[1]);
-      const response = await stub.fetch("https://overlay-room/current");
+      const response = await accountRequest(accountStub(env, currentMatch[1]), "/current");
       return new Response(response.body, response);
     }
 
@@ -118,28 +227,162 @@ export class OverlayRoom {
   constructor(state, env) {
     this.state = state;
     this.env = env;
+    this.tiktokConnection = null;
+  }
+
+  async verifyDevice(request) {
+    const token = bearer(request);
+    const expected = await this.state.storage.get("deviceTokenHash");
+    if (!expected || !token || !equalConstantTime(await hash(token), expected)) {
+      return { ok: false, response: json({ error: "Device session tidak valid." }, 401) };
+    }
+    const status = await this.state.storage.get("accountStatus") || "pending";
+    if (status === "blocked") return { ok: false, response: json({ error: "Pelanggan diblokir." }, 403) };
+    return { ok: true, status };
   }
 
   async fetch(request) {
     const url = new URL(request.url);
 
+    if (url.pathname === "/index/add" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!validId(body?.accountId)) return json({ error: "accountId tidak valid." }, 400);
+      const ids = await this.state.storage.get("accountIds") || [];
+      if (!ids.includes(body.accountId)) {
+        ids.push(body.accountId);
+        await this.state.storage.put("accountIds", ids);
+      }
+      return json({ status: "indexed" });
+    }
+
+    if (url.pathname === "/index/list" && request.method === "GET") {
+      return json({ accountIds: await this.state.storage.get("accountIds") || [] });
+    }
+
+    if (url.pathname === "/account/register" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body?.accountId || !body?.deviceTokenHash) return json({ error: "Invalid registration." }, 400);
+      const existing = await this.state.storage.get("deviceTokenHash");
+      if (!existing) {
+        if (!body.createIfMissing) return json({ error: "Device token wajib untuk akun yang sudah terdaftar." }, 401);
+        await this.state.storage.put("accountId", body.accountId);
+        await this.state.storage.put("deviceTokenHash", body.deviceTokenHash);
+        await this.state.storage.put("accountStatus", "pending");
+        await this.state.storage.put("createdAt", new Date().toISOString());
+        await this.state.storage.put("updatedAt", new Date().toISOString());
+        await this.state.storage.put("tiktokUsername", "");
+        await this.state.storage.put("tiktokStatus", "disconnected");
+      } else if (!equalConstantTime(existing, body.deviceTokenHash)) {
+        return json({ error: "Device token tidak valid untuk akun ini." }, 401);
+      }
+      return json({
+        status: await this.state.storage.get("accountStatus") || "pending"
+      });
+    }
+
+    if (url.pathname === "/account/status" && request.method === "GET") {
+      const auth = await this.verifyDevice(request);
+      if (!auth.ok) return auth.response;
+      const accountId = await this.state.storage.get("accountId");
+      if (!accountId) return json({ error: "Pelanggan tidak ditemukan." }, 404);
+      return json({
+        accountId,
+        status: auth.status,
+        tiktokUsername: await this.state.storage.get("tiktokUsername") || "",
+        createdAt: await this.state.storage.get("createdAt") || "",
+        updatedAt: await this.state.storage.get("updatedAt") || "",
+        tiktokConnected: (await this.state.storage.get("tiktokStatus")) === "connected"
+      });
+    }
+
+    if (url.pathname === "/admin/snapshot" && request.method === "GET") {
+      const accountId = await this.state.storage.get("accountId");
+      if (!accountId) return json({ error: "Pelanggan tidak ditemukan." }, 404);
+      return json({
+        accountId,
+        status: await this.state.storage.get("accountStatus") || "pending",
+        tiktokUsername: await this.state.storage.get("tiktokUsername") || "",
+        createdAt: await this.state.storage.get("createdAt") || "",
+        updatedAt: await this.state.storage.get("updatedAt") || "",
+        tiktokConnected: (await this.state.storage.get("tiktokStatus")) === "connected"
+      });
+    }
+
+    if (url.pathname === "/admin/set-status" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!["approved", "blocked"].includes(body?.status)) return json({ error: "Status tidak valid." }, 400);
+      if (!(await this.state.storage.get("accountId"))) return json({ error: "Pelanggan tidak ditemukan." }, 404);
+      await this.state.storage.put("accountStatus", body.status);
+      await this.state.storage.put("updatedAt", new Date().toISOString());
+      if (body.status === "blocked") {
+        await this.stopTikTok();
+        for (const ws of this.state.getWebSockets()) {
+          try { ws.close(4003, "Blocked by admin"); } catch {}
+        }
+      }
+      return json({ status: body.status });
+    }
+
+    if (url.pathname === "/account/tiktok" && request.method === "POST") {
+      const auth = await this.verifyDevice(request);
+      if (!auth.ok) return auth.response;
+      if (auth.status !== "approved") return json({ error: "Menunggu persetujuan admin.", status: "pending" }, 403);
+      const body = await request.json().catch(() => null);
+      const username = String(body?.username || "").trim().replace(/^@/, "");
+      if (!/^[A-Za-z0-9._]{2,24}$/.test(username)) return json({ error: "Username TikTok tidak valid." }, 400);
+      try {
+        await this.startTikTok(username);
+        await this.state.storage.put("tiktokUsername", username);
+        await this.state.storage.put("updatedAt", new Date().toISOString());
+        return json({ status: "connected" });
+      } catch (error) {
+        await this.state.storage.put("tiktokStatus", "error");
+        this.broadcast({ type: "status", status: "error", message: String(error?.message || error) });
+        return json({ error: String(error?.message || "TikTok connection failed.") }, 502);
+      }
+    }
+
+    if (url.pathname === "/account/tiktok" && request.method === "DELETE") {
+      const auth = await this.verifyDevice(request);
+      if (!auth.ok) return auth.response;
+      await this.stopTikTok();
+      return json({ status: "disconnected" });
+    }
+
+    const socketMatch = /^\/ws\/([0-9a-f-]{36})$/i.exec(url.pathname);
+    if (socketMatch && request.headers.get("Upgrade")?.toLowerCase() === "websocket" && validId(socketMatch[1])) {
+      const token = url.searchParams.get("token") || "";
+      const expected = await this.state.storage.get("deviceTokenHash");
+      const status = await this.state.storage.get("accountStatus") || "pending";
+      if (!expected || !token || !equalConstantTime(await hash(token), expected) || status !== "approved") {
+        return json({ error: status === "blocked" ? "Pelanggan diblokir." : "Device session tidak valid atau belum disetujui." }, 403);
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.state.acceptWebSocket(server);
+      server.send(JSON.stringify({
+        type: "status",
+        status: this.tiktokConnection ? "connected" : "disconnected"
+      }));
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
     if (url.pathname === "/init" && request.method === "POST") {
       const body = await request.json().catch(() => null);
       if (!body?.tokenHash || !body?.accountId) return json({ error: "Invalid init payload." }, 400);
       const currentDeviceHash = await this.state.storage.get("deviceTokenHash");
-      if (currentDeviceHash && !equalConstantTime(currentDeviceHash, body.deviceTokenHash || "")) {
-        return json({ error: "Overlay ID sudah terikat ke perangkat lain." }, 409);
+      if (!currentDeviceHash || !equalConstantTime(currentDeviceHash, body.deviceTokenHash || "")) {
+        return json({ error: "Device token tidak cocok dengan akun." }, 409);
       }
       await this.state.storage.put("accountId", body.accountId);
-      await this.state.storage.put("deviceTokenHash", body.deviceTokenHash);
       await this.state.storage.put("tokenHash", body.tokenHash);
       return json({ status: "initialized" });
     }
 
     if (url.pathname === "/event" && request.method === "POST") {
       const expected = await this.state.storage.get("tokenHash");
-      const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-      if (!expected || !bearer || !equalConstantTime(await hash(bearer), expected)) {
+      const writeToken = bearer(request);
+      if (!expected || !writeToken || !equalConstantTime(await hash(writeToken), expected)) {
         return json({ error: "Overlay write token tidak valid." }, 403);
       }
       const body = await request.json().catch(() => null);
@@ -160,7 +403,11 @@ export class OverlayRoom {
         durationMs: Math.max(1000, Math.min(30000, Number(body.durationMs) || 4500))
       };
       const updatedAt = Date.now();
-      await this.state.storage.put("currentEvent", { event: eventData, updatedAt, expiresAt: updatedAt + eventData.durationMs });
+      await this.state.storage.put("currentEvent", {
+        event: eventData,
+        updatedAt,
+        expiresAt: updatedAt + eventData.durationMs
+      });
       return json({ status: "published", updatedAt });
     }
 
@@ -172,10 +419,72 @@ export class OverlayRoom {
 
     return json({ error: "Not found." }, 404);
   }
+
+  broadcast(payload) {
+    const encoded = JSON.stringify(payload);
+    for (const ws of this.state.getWebSockets()) {
+      try { ws.send(encoded); } catch {}
+    }
+  }
+
+  async startTikTok(username) {
+    await this.stopTikTok();
+    const connection = new TikTokLiveConnection(username, { enableExtendedGiftInfo: true });
+    this.tiktokConnection = connection;
+    const isCurrent = () => this.tiktokConnection === connection;
+
+    connection.on("connected", state => {
+      if (!isCurrent()) return;
+      this.state.storage.put("tiktokStatus", "connected");
+      this.broadcast({ type: "status", status: "connected", roomId: String(state?.roomId || "") });
+    });
+    connection.on("disconnected", () => {
+      if (!isCurrent()) return;
+      this.tiktokConnection = null;
+      this.state.storage.put("tiktokStatus", "disconnected");
+      this.broadcast({ type: "status", status: "disconnected" });
+    });
+    connection.on("error", error => {
+      if (!isCurrent()) return;
+      this.state.storage.put("tiktokStatus", "error");
+      this.broadcast({ type: "status", status: "error", message: String(error?.message || error) });
+    });
+    connection.on("gift", event => {
+      if (!isCurrent()) return;
+      const gift = event?.gift || event?.extendedGiftInfo || {};
+      const streakable = Number(gift?.type ?? event?.giftType ?? 0) === 1;
+      if (streakable && Number(event?.repeatEnd ?? 0) !== 1 && event?.repeatEnd !== true) return;
+      this.broadcast({
+        type: "gift",
+        giftId: String(event?.giftId ?? gift?.id ?? ""),
+        giftName: String(gift?.name ?? gift?.giftName ?? event?.giftName ?? ""),
+        amount: Math.max(1, Number(event?.repeatCount ?? 1) || 1),
+        senderName: String(event?.user?.nickname ?? event?.user?.displayId ?? ""),
+        senderUsername: String(event?.user?.uniqueId ?? event?.user?.displayId ?? "")
+      });
+    });
+
+    await connection.connect();
+    this.state.storage.put("tiktokStatus", "connected");
+  }
+
+  async stopTikTok() {
+    const connection = this.tiktokConnection;
+    this.tiktokConnection = null;
+    if (connection) {
+      try { await connection.disconnect(); } catch {}
+    }
+    await this.state.storage.put("tiktokStatus", "disconnected");
+    this.broadcast({ type: "status", status: "disconnected" });
+  }
+
+  webSocketMessage(_ws, _message) {}
+
+  webSocketClose(_ws, _code, _reason, _wasClean) {}
 }
 
 function overlayPage(accountId) {
-  return `<!doctype html>
+  return \`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -197,7 +506,7 @@ function overlayPage(accountId) {
 <body>
 <div id="stage"><div id="card"><img id="giftIcon" alt=""><div id="custom"></div><div id="details"></div></div></div>
 <script>
-const accountId = "${accountId}";
+const accountId = "\${accountId}";
 const card = document.getElementById("card");
 const icon = document.getElementById("giftIcon");
 const custom = document.getElementById("custom");
@@ -236,12 +545,11 @@ async function poll() {
     if (!response.ok) throw new Error("Overlay response " + response.status);
     const data = await response.json();
     if (data.event) render(data.event, data.updatedAt);
-    else if (hideTimer && Date.now() - lastUpdate > 30000) card.classList.remove("visible");
   } catch (_) {}
 }
 setInterval(poll, 450);
 poll();
 </script>
 </body>
-</html>`;
+</html>\`;
 }
