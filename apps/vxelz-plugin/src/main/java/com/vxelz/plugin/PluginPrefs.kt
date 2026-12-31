@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.UUID
 
 class PluginPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("vxelz_plugin", Context.MODE_PRIVATE)
@@ -21,16 +22,28 @@ class PluginPrefs(context: Context) {
         get() {
             var value = prefs.getString("account_id", null)
             if (value.isNullOrBlank()) {
-                value = java.util.UUID.randomUUID().toString()
+                value = UUID.randomUUID().toString()
                 prefs.edit().putString("account_id", value).apply()
             }
             return value
         }
         set(value) = prefs.edit().putString("account_id", value).apply()
 
-    var apiBaseUrl: String
-        get() = prefs.getString("api_base_url", BuildConfig.API_BASE_URL.trimEnd('/')) ?: ""
-        set(value) = prefs.edit().putString("api_base_url", value.trim().trimEnd('/')).apply()
+    var deviceToken: String
+        get() = prefs.getString("device_token", "") ?: ""
+        set(value) = prefs.edit().putString("device_token", value).apply()
+
+    var registrationStatus: String
+        get() = prefs.getString("registration_status", "not_registered") ?: "not_registered"
+        set(value) = prefs.edit().putString("registration_status", value).apply()
+
+    var minecraftConnected: Boolean
+        get() = prefs.getBoolean("minecraft_connected", false)
+        set(value) = prefs.edit().putBoolean("minecraft_connected", value).apply()
+
+    var tiktokConnected: Boolean
+        get() = prefs.getBoolean("tiktok_connected", false)
+        set(value) = prefs.edit().putBoolean("tiktok_connected", value).apply()
 
     var overlayUrl: String
         get() = prefs.getString("overlay_url", "") ?: ""
