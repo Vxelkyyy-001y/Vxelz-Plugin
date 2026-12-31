@@ -411,7 +411,10 @@ class MainActivity : Activity() {
     private fun startRuntime(action: String, username: String? = null) {
         val intent = Intent(this, PluginRuntimeService::class.java).setAction(action)
         if (username != null) intent.putExtra(PluginRuntimeService.EXTRA_USERNAME, username)
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        val stopOnly = action == PluginRuntimeService.ACTION_STOP_MINECRAFT ||
+            action == PluginRuntimeService.ACTION_DISCONNECT_TIKTOK ||
+            action == PluginRuntimeService.ACTION_STOP_ALL
+        if (Build.VERSION.SDK_INT >= 26 && !stopOnly) startForegroundService(intent) else startService(intent)
     }
 
     private fun requestNotificationPermission() {
