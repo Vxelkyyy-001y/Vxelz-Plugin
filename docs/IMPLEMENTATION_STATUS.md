@@ -2,36 +2,47 @@
 
 Pembaruan terakhir: 31 Desember 2026.
 
-## Isi repository
+## Repository dan source
 
 | Bagian | Status |
 |---|---|
-| Repository Private `Vxelz-Plugin` | Dibuat dan diverifikasi |
-| Struktur dua aplikasi | Ada |
-| Spesifikasi Vxelz Plugin dan VoxelLive Key | Dicatat |
-| Source Android Vxelz Plugin | Dibuat |
-| Source Android VoxelLive Key | Dibuat |
+| Repository GitHub `Vxelz-Plugin` | Private, diverifikasi |
+| Branch utama | `main` |
+| Aplikasi dalam repository | Dua: Vxelz Plugin dan VoxelLive Key |
+| Spesifikasi yang disetujui | Dicatat di `SPECIFICATION.md` |
+| Android source Vxelz Plugin | Dibuat |
+| Android source VoxelLive Key | Dibuat |
 | TikTok Control API | Source dibuat |
 | Public Overlay Worker baru | Source dibuat |
-| Workflow build APK | Dibuat |
-| Workflow tes TikTok API | Dibuat |
-| Workflow validasi Worker | Dibuat |
+| Deployment guide | Dibuat |
 
-## Hasil verifikasi yang sudah tercatat
+## Hasil CI terbaru
 
 | Pengujian | Hasil |
 |---|---|
-| TikTok Control unit tests | Berhasil: 2 tes lulus pada run `52872763661` |
-| Public Overlay Worker dry-run | Berhasil pada run `52873064904`; validasi terbaru berjalan pada run `52873075387` |
-| Android APK build | Berhasil pada run `52872907329` untuk commit `338ff715`; build ulang setelah perubahan Overlay API berjalan pada run `52873070116` |
+| Build dua APK Android — run `52873070116` | **SUCCESS** |
+| Artifact `Vxelz-Plugin-APK` | Diunggah |
+| Artifact `VoxelLive-Key-APK` | Diunggah |
+| TikTok Control syntax dan unit tests — run `52873239760` | **SUCCESS**, 3 tes lulus |
+| Public Overlay Worker dry-run — run `52873075387` | **SUCCESS** |
 
-## Yang belum dapat dinyatakan selesai
+Artifact APK dari run `52873070116` tersedia sampai 14 Januari 2027 melalui halaman GitHub Actions run tersebut.
 
-- Uji langsung koneksi TikTok LIVE nyata.
-- Uji langsung Minecraft Bedrock `/connect ws://<LAN-IP>:6464`, termasuk handshake enkripsi.
-- Deploy TikTok Control API ke host publik HTTPS dengan penyimpanan persisten.
-- Deploy Worker baru ke akun Cloudflare milik pemilik repo.
-- Uji URL overlay baru di OBS.
-- Uji end-to-end persetujuan dan pemblokiran melalui VoxelLive Key pada server yang sudah dideploy.
+## Yang belum diuji atau dideploy
 
-**Catatan:** status build APK hijau berarti kompilasi berhasil, bukan bukti bahwa koneksi eksternal sudah hidup. Jangan mengubah status menjadi selesai tanpa uji tersebut.
+- TikTok LIVE nyata: belum diuji pada akun LIVE.
+- Minecraft Bedrock Android: belum diuji pada perangkat nyata, termasuk koneksi `/connect ws://<LAN-IP>:6464` dan handshake enkripsi.
+- TikTok Control API: source tersedia, tetapi belum dideploy ke host publik HTTPS dengan volume persisten.
+- Public Overlay Worker: bundle lolos dry-run, tetapi belum dideploy ke akun Cloudflare.
+- Public Gift Icon Overlay di OBS: belum diuji.
+- Admin Approval dan Block pelanggan: UI serta endpoint tersedia, tetapi belum diuji end-to-end setelah deployment.
+
+## Sebelum APK dapat terhubung ke layanan
+
+Konfigurasikan tiga repository secrets sesuai `docs/DEPLOYMENT.md` lalu jalankan workflow Android kembali:
+
+- `PLUGIN_API_BASE_URL`
+- `PLUGIN_OVERLAY_API_BASE_URL`
+- `VOXELLIVE_KEY_ADMIN_KEY`
+
+Build hijau membuktikan source berhasil dikompilasi dan artifact diunggah; build tersebut bukan bukti bahwa layanan eksternal sudah aktif atau fitur sudah lolos uji perangkat. Jangan mengubah status fitur menjadi terverifikasi sebelum tes nyata dilakukan.
