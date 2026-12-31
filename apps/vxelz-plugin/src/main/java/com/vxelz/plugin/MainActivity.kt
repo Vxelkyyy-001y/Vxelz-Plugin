@@ -425,8 +425,8 @@ class MainActivity : Activity() {
     }
 
     private fun localIp(): String = runCatching {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .flatMap { it.inetAddresses.toList() }
+        java.util.Collections.list(NetworkInterface.getNetworkInterfaces())
+            .flatMap { java.util.Collections.list(it.inetAddresses) }
             .firstOrNull { !it.isLoopbackAddress && it.hostAddress?.contains(':') == false }
             ?.hostAddress ?: "127.0.0.1"
     }.getOrDefault("127.0.0.1")
