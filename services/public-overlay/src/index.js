@@ -49,7 +49,9 @@ async function adminAuthorized(request, env) {
 }
 
 async function accountRequest(stub, path, init = {}) {
-  return stub.fetch("https://account.internal" + path, init);
+  const target = "https://account.internal" + path;
+  if (init instanceof Request) return stub.fetch(new Request(target, init));
+  return stub.fetch(target, init);
 }
 
 export default {
