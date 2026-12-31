@@ -12,7 +12,7 @@ export function normalizeGiftEvent(data = {}) {
     giftName: String(giftName),
     amount: Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : 1,
     diamondCount: Number.isFinite(diamondCount) && diamondCount >= 0 ? diamondCount : 0,
-    senderUsername: String(user.displayId ?? user.uniqueId ?? user.unique_id ?? data.uniqueId ?? ""),
-    senderName: String(user.nickname ?? user.nickName ?? data.nickname ?? "")
+    senderUsername: String(user.displayId ?? user.uniqueId ?? user.unique_id ?? data.uniqueId ?? data.senderUsername ?? ""),
+    senderName: String(user.nickname ?? user.nickName ?? data.nickname ?? data.senderName ?? "")
   };
 }

@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
-        buildConfigField("String", "API_BASE_URL", "\"${configValue("PLUGIN_API_BASE_URL", "https://vxelz-plugin.zyuwafiqillah.workers.dev")}\"")
+        buildConfigField("String", "API_BASE_URL", "\"${configValue("PLUGIN_API_BASE_URL", "https://vxelz-plugin-api.kiospanel.my.id")}\"")
         buildConfigField("String", "ADMIN_KEY", "\"${configValue("VOXELLIVE_KEY_ADMIN_KEY")}\"")
     }
     buildFeatures { buildConfig = true }
