@@ -14,8 +14,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
-        buildConfigField("String", "API_BASE_URL", "\"\${configValue("PLUGIN_API_BASE_URL")}\"")
-        buildConfigField("String", "ADMIN_KEY", "\"\${configValue("VOXELLIVE_KEY_ADMIN_KEY")}\"")
+        buildConfigField("String", "API_BASE_URL", "\"${configValue("PLUGIN_API_BASE_URL")}\"")
+        buildConfigField("String", "ADMIN_KEY", "\"${configValue("VOXELLIVE_KEY_ADMIN_KEY")}\"")
     }
     buildFeatures { buildConfig = true }
     compileOptions {
