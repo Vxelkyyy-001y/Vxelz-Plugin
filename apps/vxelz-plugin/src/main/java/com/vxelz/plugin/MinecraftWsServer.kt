@@ -62,15 +62,6 @@ class MinecraftWsServer(
             }
             onConnectionChanged(true)
             sendCommandRequest(conn, "getlocalplayername")
-            Thread {
-                try { Thread.sleep(3500) } catch (_: InterruptedException) { return@Thread }
-                synchronized(lock) {
-                    if (socket === conn && !encryptionReady) {
-                        encryptionReady = true
-                        flushQueuedLocked()
-                    }
-                }
-            }.start()
         }
 
         override fun onMessage(conn: WebSocket, message: String) {
