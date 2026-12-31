@@ -17,7 +17,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         buildConfigField("String", "API_BASE_URL", "\"${configValue("PLUGIN_API_BASE_URL")}\"")
-        buildConfigField("String", "OVERLAY_API_BASE_URL", "\"${configValue("PLUGIN_OVERLAY_API_BASE_URL")}\"")
+        buildConfigField("String", "OVERLAY_API_BASE_URL", "\"${configValue("PLUGIN_OVERLAY_API_BASE_URL", "https://vxelz-plugin.zyuwafiqillah.workers.dev")}\"")
     }
     buildFeatures { buildConfig = true }
     compileOptions {
