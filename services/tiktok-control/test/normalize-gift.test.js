@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeGiftEvent } from "../src/server.js";
+import { normalizeGiftEvent } from "../src/gifts.js";
 
 test("normalizes gift id, name, sender and amount from modern payload", () => {
   const event = normalizeGiftEvent({
