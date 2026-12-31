@@ -1,63 +1,37 @@
 # Vxelz Plugin
 
 Repository GitHub **Private** berisi tepat dua aplikasi:
+1. **Vxelz Plugin** — aplikasi Android pelanggan untuk Gift Icon, preset, tombol manual Connect/Disconnect TikTok, monitoring LIVE, WebSocket Minecraft, notifikasi, dan Public Overlay.
+2. **VoxelLive Key** — aplikasi Android admin untuk menyetujui atau memblokir pelanggan.
 
-1. **Vxelz Plugin** — aplikasi Android pelanggan untuk preset, Gift Icon, manual TikTok Connect, monitoring LIVE, WebSocket Minecraft, notifikasi status, dan Public Overlay.
-2. **VoxelLive Key** — aplikasi Android admin untuk menyetujui permintaan Vxelz Plugin dan memblokir pelanggan.
+Tidak ada Factory App. Tidak ada Auto Connect ketika aplikasi baru dibuka. Koneksi yang sudah dimulai manual akan dipulihkan otomatis oleh connector setelah server Node.js restart.
 
-Tidak ada Factory App. Auto Connect TikTok dihapus sesuai keputusan pengguna. Jangan menambahkan fitur di luar `SPECIFICATION.md` tanpa persetujuan eksplisit.
-
-## Struktur utama
-
-- `apps/vxelz-plugin/` — Android app Vxelz Plugin.
-- `apps/voxellive-key/` — Android app VoxelLive Key.
-- `services/public-overlay/` — Cloudflare Worker untuk account API, approval/block, penerbitan JWT Euler Stream, dan Public Gift Icon Overlay.
-- `docs/DEPLOYMENT.md` — konfigurasi secret dan langkah deployment.
-- `SPECIFICATION.md` — spesifikasi proyek yang telah diperbarui.
+## Struktur
+- `apps/vxelz-plugin/` — aplikasi Android pelanggan.
+- `apps/voxellive-key/` — aplikasi Android admin.
+- `services/public-overlay/` — Cloudflare Worker untuk account API, approval/block, status, dan Public Gift Icon Overlay.
+- `services/tiktok-connector/` — Node.js TikTok LIVE connector dengan pemulihan sesi setelah restart dan reconnect bertahap.
+- `docs/DEPLOYMENT.md` — panduan KiosPanel + Cloudflare.
 
 ## Cloudflare Worker
-
-Worker Vxelz Plugin:
-
 `https://vxelz-plugin.zyuwafiqillah.workers.dev`
 
-Health endpoint:
+## Pemulihan sesi
+1. Pengguna menekan **Connect TikTok** secara manual.
+2. Cloudflare menyimpan username dan status sesi aktif.
+3. Connector memantau TikTok LIVE dan mengirim event ke Cloudflare.
+4. Jika server Node.js restart, connector mengambil daftar sesi aktif dari Cloudflare lalu menyambungkan ulang.
+5. Jika koneksi LIVE terputus, connector mencoba ulang dengan jeda bertahap.
+6. Tombol **Disconnect** menghapus status aktif sehingga sesi tidak dipulihkan lagi.
 
-`https://vxelz-plugin.zyuwafiqillah.workers.dev/health`
+Membuka aplikasi Android saja tidak akan memulai koneksi baru.
 
-Jangan menggunakan URL atau Worker bekas VoxelLive.
+## Build
+GitHub Actions **Build Vxelz Plugin and VoxelLive Key** menghasilkan artifact `Vxelz-Plugin-APK` dan `VoxelLive-Key-APK`.
 
-Cloudflare tetap menangani API akun, approval, JWT singkat, WebSocket Minecraft account API, dan Public Overlay. APK menerima JWT yang dibatasi untuk satu username lalu membuka WebSocket LIVE langsung ke Euler Stream. API key Euler tetap berada di secret Cloudflare dan tidak ditanam ke APK.
+Workflow **Cloudflare Worker and TikTok Connector Check** memeriksa sintaks Worker, bundle Worker, dependency dan sintaks connector.
 
-## Build Android
+Jangan membagikan APK VoxelLive Key kepada pelanggan karena admin key ditanam saat build. Repository harus tetap Private.
 
-GitHub Actions workflow: **Build Vxelz Plugin and VoxelLive Key**.
-
-Artifact:
-- `Vxelz-Plugin-APK`
-- `VoxelLive-Key-APK`
-
-Default API dan Overlay base URL di Gradle mengarah ke Worker di atas. VoxelLive Key membutuhkan `VOXELLIVE_KEY_ADMIN_KEY` di GitHub Actions, sama dengan `ADMIN_API_KEY` pada Cloudflare Worker.
-
-## Kuota Euler Stream Community
-
-Menurut halaman harga saat dokumentasi diperbarui:
-- 1.500 API requests per hari.
-- 100 LIVE rooms unik per hari.
-- 25 WebSocket LIVE bersamaan.
-
-Setiap aplikasi pelanggan hanya mendapat JWT untuk username yang dipilih dan dibatasi satu WebSocket. Durasi maksimum koneksi yang tercantum dalam dokumentasi WebSocket saat ini adalah 48 jam. Kuota dapat berubah, jadi periksa halaman harga sebelum rilis.
-
-## Verifikasi
-
-Build APK hijau hanya membuktikan source Android berhasil dikompilasi dan artifact berhasil diunggah. Itu tidak membuktikan akun Euler sudah dikonfigurasi, TikTok LIVE nyata berhasil tersambung, koneksi Minecraft Bedrock, atau OBS telah diuji di perangkat.
-
-## Aturan proyek
-
-- Repository harus tetap **Private**.
-- Hanya dua aplikasi yang tercantum di atas.
-- Hanya implementasikan fitur yang tercantum di `SPECIFICATION.md`.
-- Jangan menambah fitur tanpa persetujuan eksplisit.
-- Setiap akun mempunyai monitoring TikTok dan koneksinya sendiri.
-- Public Overlay memakai Worker dan URL baru khusus Vxelz Plugin.
-- Jangan membagikan APK VoxelLive Key kepada pelanggan karena admin key ditanam saat build dan dapat diekstrak dari APK.
+## Catatan
+TikTok connector adalah library tidak resmi yang bergantung pada protokol LIVE internal TikTok. Auto-reconnect tidak menjamin TikTok selalu menerima koneksi; uji dengan satu akun terlebih dahulu.

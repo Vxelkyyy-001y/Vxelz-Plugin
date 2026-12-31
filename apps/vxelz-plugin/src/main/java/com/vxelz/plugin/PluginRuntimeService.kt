@@ -7,51 +7,20 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.util.Log
 import java.util.concurrent.Executors
 
 class PluginRuntimeService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var prefs: PluginPrefs
     private var minecraft: MinecraftWsServer? = null
     private var tiktokSocket: TikTokRemoteSocket? = null
-
-    private val accountWatchdog = object : Runnable {
-        override fun run() {
-            if (tiktokSocket != null) {
-                executor.execute {
-                    runCatching { ApiClient.accountStatus(this@PluginRuntimeService) }
-                        .onSuccess { status ->
-                            val accountState = status.optString("status", "pending")
-                            prefs.registrationStatus = accountState
-                        }
-                        .onFailure { error ->
-                            if (error.message?.contains("diblokir", ignoreCase = true) == true) {
-                                tiktokSocket?.close()
-                                tiktokSocket = null
-                                prefs.tiktokConnected = false
-                                prefs.tiktokViewerCount = 0
-                                prefs.tiktokLatestActivity = "Akun diblokir oleh admin."
-                                refreshNotification()
-                            } else {
-                                Log.w(TAG, "Account status check failed", error)
-                            }
-                        }
-                }
-            }
-            mainHandler.postDelayed(this, 30000)
-        }
-    }
 
     override fun onCreate() {
         super.onCreate()
         prefs = PluginPrefs(this)
         createNotificationChannel()
-        mainHandler.postDelayed(accountWatchdog, 30000)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -82,7 +51,6 @@ class PluginRuntimeService : Service() {
                 prefs.minecraftServerRunning = false
                 prefs.minecraftConnected = false
                 prefs.tiktokConnected = false
-                prefs.tiktokViewerCount = 0
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -111,59 +79,40 @@ class PluginRuntimeService : Service() {
                 prefs.registrationStatus = status
                 if (status == "blocked") {
                     prefs.tiktokConnected = false
-                    prefs.tiktokLatestActivity = "Akun diblokir oleh admin."
                     refreshNotification()
+                    Log.w(TAG, "This Vxelz Plugin account is blocked.")
                     return@execute
                 }
                 if (status != "approved") {
                     prefs.tiktokConnected = false
-                    prefs.tiktokLatestActivity = "Menunggu persetujuan admin."
                     refreshNotification()
                     Log.i(TAG, "Waiting for VoxelLive Key admin approval.")
                     return@execute
                 }
 
                 tiktokSocket?.close()
-                tiktokSocket = null
-                prefs.tiktokConnected = false
-                prefs.tiktokViewerCount = 0
-                prefs.tiktokLatestActivity = "Meminta koneksi LIVE..."
-                refreshNotification()
-
-                val connection = ApiClient.connectTikTok(this, username)
-                val socketUrl = ApiClient.websocketUrl(connection)
                 val socket = TikTokRemoteSocket(
-                    socketUrl,
-                    onEvent = { event -> handleEulerEvent(event) },
-                    onConnection = { isOpen, code, reason ->
+                    this,
+                    onEvent = { event -> handleConnectorEvent(event) },
+                    onConnection = { isOpen ->
                         if (isOpen) {
-                            prefs.tiktokLatestActivity = "WebSocket tersambung, menunggu data LIVE..."
+                            prefs.tiktokLatestActivity = "Terhubung ke Cloudflare; menunggu event LIVE..."
                         } else {
                             prefs.tiktokConnected = false
-                            prefs.tiktokViewerCount = 0
-                            prefs.tiktokLatestActivity = closeMessage(code, reason)
+                            prefs.tiktokLatestActivity = "Koneksi status Cloudflare terputus."
                             refreshNotification()
-                            runCatching {
-                                executor.execute {
-                                    runCatching { ApiClient.updateTikTokStatus(this, "disconnected") }
-                                        .onFailure { Log.w(TAG, "Could not update TikTok status", it) }
-                                }
-                            }
                         }
                     }
                 )
                 tiktokSocket = socket
-                if (!socket.connectBlocking()) {
-                    throw IllegalStateException("Tidak berhasil membuka koneksi Euler Stream.")
-                }
-                prefs.tiktokLatestActivity = "Terhubung ke layanan LIVE; menunggu roomInfo."
+                if (!socket.connectBlocking()) throw IllegalStateException("TikTok connector WebSocket gagal tersambung.")
+                val result = ApiClient.connectTikTok(this, username)
+                prefs.tiktokConnected = result.optString("status") == "connected"
                 refreshNotification()
             } catch (error: Exception) {
                 prefs.tiktokConnected = false
-                prefs.tiktokLatestActivity = error.message ?: "Koneksi TikTok gagal."
                 Log.e(TAG, "TikTok connect failed", error)
                 refreshNotification()
-                runCatching { ApiClient.updateTikTokStatus(this, "error") }
             }
         }
     }
@@ -172,62 +121,47 @@ class PluginRuntimeService : Service() {
         executor.execute {
             runCatching { ApiClient.disconnectTikTok(this) }
                 .onFailure { Log.w(TAG, "TikTok disconnect request failed", it) }
-            val socket = tiktokSocket
+            tiktokSocket?.close()
             tiktokSocket = null
-            runCatching { socket?.close() }
             prefs.tiktokConnected = false
-            prefs.tiktokViewerCount = 0
-            prefs.tiktokLatestActivity = "TikTok disconnected."
             refreshNotification()
             stopIfIdle()
         }
     }
 
-    private fun handleEulerEvent(event: org.json.JSONObject) {
+    private fun handleConnectorEvent(event: org.json.JSONObject) {
         when (event.optString("type")) {
             "status" -> {
                 val state = event.optString("status")
-                if (state == "connected") {
-                    prefs.tiktokConnected = true
-                    prefs.tiktokDisplayName = event.optString("displayName").ifBlank { prefs.tiktokUsername }
-                    prefs.tiktokViewerCount = event.optInt("viewerCount", prefs.tiktokViewerCount)
-                    prefs.tiktokLatestActivity = "LIVE terhubung: @" + prefs.tiktokUsername
-                } else if (state == "disconnected" || state == "error") {
-                    prefs.tiktokConnected = false
-                    prefs.tiktokLatestActivity = event.optString("message").ifBlank {
-                        if (state == "error") "Koneksi TikTok mengalami error." else "LIVE terputus."
+                when (state) {
+                    "connected" -> {
+                        prefs.tiktokConnected = true
+                        prefs.tiktokLatestActivity = "LIVE terhubung: @" + prefs.tiktokUsername
+                    }
+                    "connecting" -> {
+                        prefs.tiktokConnected = false
+                        prefs.tiktokLatestActivity = event.optString("message").ifBlank { "Menghubungkan ulang ke LIVE..." }
+                    }
+                    "disconnected", "error" -> {
+                        prefs.tiktokConnected = false
+                        prefs.tiktokLatestActivity = event.optString("message").ifBlank { "TikTok terputus; mencoba ulang..." }
                     }
                 }
                 refreshNotification()
-                runCatching {
-                    executor.execute {
-                        runCatching { ApiClient.updateTikTokStatus(this, state) }
-                            .onFailure { Log.w(TAG, "Could not update TikTok status", it) }
-                    }
-                }
             }
             "viewers" -> {
-                prefs.tiktokViewerCount = event.optInt("viewerCount", 0)
+                prefs.tiktokViewerCount = event.optInt("viewerCount", 0).coerceAtLeast(0)
                 refreshNotification()
             }
-            "activity" -> prefs.tiktokLatestActivity = event.optString("message")
+            "activity" -> {
+                prefs.tiktokLatestActivity = event.optString("message")
+                refreshNotification()
+            }
             "gift" -> {
                 prefs.tiktokLatestActivity = "Gift: " + event.optString("giftName") + " x" + event.optInt("amount", 1)
+                refreshNotification()
                 publishGift(event)
             }
-        }
-    }
-
-    private fun closeMessage(code: Int, reason: String?): String {
-        if (!reason.isNullOrBlank()) return "TikTok: $reason"
-        return when (code) {
-            4404 -> "Akun tersebut tidak sedang LIVE atau username tidak ditemukan."
-            4401 -> "Token Euler Stream tidak valid."
-            4403 -> "Akun ini tidak diizinkan membuka LIVE tersebut."
-            4423 -> "LIVE tidak dapat diakses oleh akun ini."
-            4429 -> "Batas koneksi atau kuota Euler Stream tercapai."
-            4555 -> "Koneksi mencapai batas masa aktif."
-            else -> "TikTok disconnected ($code)."
         }
     }
 
@@ -295,13 +229,11 @@ class PluginRuntimeService : Service() {
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(accountWatchdog)
         runCatching { minecraft?.stop() }
         runCatching { tiktokSocket?.close() }
         prefs.minecraftServerRunning = false
         prefs.minecraftConnected = false
         prefs.tiktokConnected = false
-        prefs.tiktokViewerCount = 0
         executor.shutdownNow()
         super.onDestroy()
     }

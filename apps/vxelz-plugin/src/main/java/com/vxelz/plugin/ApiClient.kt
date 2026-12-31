@@ -5,7 +5,6 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 
 object ApiClient {
     private fun baseUrl(): String = BuildConfig.API_BASE_URL.trim().trimEnd('/')
@@ -77,26 +76,15 @@ object ApiClient {
         request(context, "/api/accounts/${PluginPrefs(context).accountId}/tiktok", "DELETE")
     }
 
-    fun updateTikTokStatus(context: Context, status: String) {
-        require(status in setOf("connecting", "connected", "disconnected", "error")) {
-            "Status TikTok tidak valid."
+    fun websocketUrl(context: Context): String {
+        val base = baseUrl()
+        require(base.isNotBlank()) { "PLUGIN_API_BASE_URL belum diatur saat build." }
+        val wsBase = when {
+            base.startsWith("https://") -> "wss://" + base.removePrefix("https://")
+            base.startsWith("http://") -> "ws://" + base.removePrefix("http://")
+            else -> throw IOException("API URL harus menggunakan HTTP atau HTTPS.")
         }
-        request(
-            context,
-            "/api/accounts/\${PluginPrefs(context).accountId}/tiktok/status",
-            "POST",
-            JSONObject().put("status", status)
-        )
-    }
-
-    fun websocketUrl(connection: JSONObject): String {
-        val base = connection.optString("websocketUrl", "wss://ws.eulerstream.com").trim().trimEnd('/')
-        val username = connection.optString("username").trim().removePrefix("@")
-        val jwt = connection.optString("jwtKey")
-        require(base == "wss://ws.eulerstream.com") { "Alamat WebSocket Euler Stream tidak valid." }
-        require(username.matches(Regex("[A-Za-z0-9._]{2,24}"))) { "Username TikTok tidak valid." }
-        require(jwt.isNotBlank()) { "Token WebSocket tidak tersedia." }
-        fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
-        return "$base?uniqueId=\${encode(username)}&jwtKey=\${encode(jwt)}"
+        val prefs = PluginPrefs(context)
+        return "$wsBase/ws/${prefs.accountId}?token=${prefs.deviceToken}"
     }
 }
