@@ -1,0 +1,35 @@
+name: TikTok Control API Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "services/tiktok-control/**"
+      - ".github/workflows/tiktok-control-tests.yml"
+  pull_request:
+    paths:
+      - "services/tiktok-control/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+          cache-dependency-path: services/tiktok-control/package.json
+      - name: Install
+        working-directory: services/tiktok-control
+        run: npm install --no-audit --no-fund
+      - name: Syntax check
+        working-directory: services/tiktok-control
+        run: node --check src/server.js && node --check src/gifts.js
+      - name: Unit tests
+        working-directory: services/tiktok-control
+        run: npm test

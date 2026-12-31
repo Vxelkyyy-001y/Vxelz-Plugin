@@ -1,0 +1,63 @@
+name: Build Vxelz Plugin and VoxelLive Key
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "settings.gradle.kts"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      PLUGIN_API_BASE_URL: ${{ secrets.PLUGIN_API_BASE_URL }}
+      PLUGIN_OVERLAY_API_BASE_URL: ${{ secrets.PLUGIN_OVERLAY_API_BASE_URL }}
+      VOXELLIVE_KEY_ADMIN_KEY: ${{ secrets.VOXELLIVE_KEY_ADMIN_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Build both applications
+        run: gradle --no-daemon :vxelz-plugin:assembleDebug :voxellive-key:assembleDebug --stacktrace
+
+      - name: Upload Vxelz Plugin APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vxelz-Plugin-APK
+          path: apps/vxelz-plugin/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload VoxelLive Key APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoxelLive-Key-APK
+          path: apps/voxellive-key/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

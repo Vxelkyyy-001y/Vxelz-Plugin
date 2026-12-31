@@ -1,0 +1,32 @@
+name: Public Overlay Worker Check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "services/public-overlay/**"
+      - ".github/workflows/overlay-check.yml"
+  pull_request:
+    paths:
+      - "services/public-overlay/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+          cache-dependency-path: services/public-overlay/package.json
+      - name: Install Wrangler
+        working-directory: services/public-overlay
+        run: npm install --no-audit --no-fund
+      - name: Validate Worker bundle
+        working-directory: services/public-overlay
+        run: npx wrangler deploy --dry-run --outdir dist
